@@ -1,0 +1,17 @@
+Split View Browser
+Copyright (C) 2026 Christian González G.
+Contact: chgonzalezg@gmail.com
+
+This project is licensed under GPL-3.0-or-later. See LICENSE.
+
+Third-party components:
+
+ZXing Core
+Copyright ZXing authors
+Apache License 2.0
+https://github.com/zxing/zxing
+
+ZXing Android Embedded
+Copyright ZXing authors and Journey Mobile
+Apache License 2.0
+https://github.com/journeyapps/zxing-android-embedded

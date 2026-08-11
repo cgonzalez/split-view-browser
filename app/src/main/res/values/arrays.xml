@@ -1,0 +1,16 @@
+<resources>
+    <!-- Add entries to both arrays in the same position. -->
+    <string-array name="site_names">
+        <item>mixer</item>
+        <item>phone</item>
+        <item>mixer_demo</item>
+        <item>phone_demo</item>
+    </string-array>
+
+    <string-array name="site_urls">
+        <item>http://10.10.2.1/mixer.html</item>
+        <item>http://10.10.2.1/phone.html</item>
+        <item>https://www.soundcraft.com/ui24-software-demo/mixer.html</item>
+        <item>https://www.soundcraft.com/ui24-software-demo/phone.html</item>
+    </string-array>
+</resources>

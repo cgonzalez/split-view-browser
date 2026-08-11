@@ -1,0 +1,889 @@
+// SPDX-FileCopyrightText: 2026 Christian González G.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ucbtrigales.splitviewbrowser;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.google.zxing.integration.android.IntentIntegrator;
+import com.google.zxing.integration.android.IntentResult;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.common.BitMatrix;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+
+public class MainActivity extends Activity {
+    private static final String PREFS = "split_view_browser";
+    private static final String PREF_FIRST_SITE = "first_site";
+    private static final String PREF_SECOND_SITE = "second_site";
+    private static final String PREF_SPLIT = "split";
+    private static final String PREF_URL_PREFIX = "site_url_";
+    private static final String PREF_NAME_PREFIX = "site_name_";
+    private static final String PREF_SITE_COUNT = "site_count";
+    private static final int DEFAULT_SPLIT = 60;
+    private static final int MIN_SPLIT = 25;
+    private static final int MAX_SPLIT = 75;
+    private static final int REQUEST_IMPORT_JSON = 1001;
+    private static final int REQUEST_EXPORT_JSON = 1002;
+    private static final String AUTHOR_NAME = "Christian González G.";
+    private static final String AUTHOR_EMAIL = "chgonzalezg.com";
+    private static final String PROJECT_WEBSITE = "https://example.com/split-view-browser";
+    private static final String SOURCE_REPOSITORY = "https://github.com/USERNAME/split-view-browser";
+
+    private FrameLayout root;
+    private LinearLayout browserContainer;
+    private WebView firstWebView;
+    private WebView secondWebView;
+    private Button settingsButton;
+    private WebView lastActiveWebView;
+    private final ArrayList<String> siteNames = new ArrayList<>();
+    private final ArrayList<String> siteUrls = new ArrayList<>();
+    private int firstSiteIndex;
+    private int secondSiteIndex;
+    private int splitPercent;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        loadSites(preferences);
+        firstSiteIndex = clampIndex(preferences.getInt(PREF_FIRST_SITE, 0));
+        secondSiteIndex = clampIndex(preferences.getInt(PREF_SECOND_SITE, Math.min(1, siteUrls.size() - 1)));
+        splitPercent = clampSplit(preferences.getInt(PREF_SPLIT, DEFAULT_SPLIT));
+
+        createInterface();
+        applyLayout();
+        loadSite(firstWebView, firstSiteIndex);
+        loadSite(secondWebView, secondSiteIndex);
+        hideSystemBars();
+    }
+
+    private void createInterface() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+
+        browserContainer = new LinearLayout(this);
+        root.addView(browserContainer, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        firstWebView = createWebView();
+        secondWebView = createWebView();
+        lastActiveWebView = firstWebView;
+        browserContainer.addView(firstWebView);
+        browserContainer.addView(secondWebView);
+
+        settingsButton = new Button(this);
+        settingsButton.setText("\u2699");
+        settingsButton.setTextColor(Color.WHITE);
+        settingsButton.setTextSize(20);
+        settingsButton.setContentDescription(getString(R.string.settings));
+        settingsButton.setAllCaps(false);
+        settingsButton.setPadding(dp(14), 0, dp(14), 0);
+
+        GradientDrawable buttonBackground = new GradientDrawable();
+        buttonBackground.setColor(0x99000000);
+        buttonBackground.setCornerRadii(new float[]{
+                0, 0, 0, 0, dp(12), dp(12), dp(12), dp(12)
+        });
+        settingsButton.setBackground(buttonBackground);
+
+        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(dp(64), dp(42));
+        buttonParams.gravity = Gravity.TOP | Gravity.START;
+        root.addView(settingsButton, buttonParams);
+        configureDraggableSettingsButton();
+
+        setContentView(root);
+    }
+
+    private WebView createWebView() {
+        WebView webView = new WebView(this);
+        webView.setBackgroundColor(Color.BLACK);
+        webView.setWebViewClient(new WebViewClient());
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+
+        webView.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                lastActiveWebView = (WebView) view;
+            }
+            return false;
+        });
+
+        return webView;
+    }
+
+    private void configureDraggableSettingsButton() {
+        settingsButton.setOnTouchListener(new View.OnTouchListener() {
+            private float initialTouchX;
+            private float initialButtonX;
+            private boolean dragged;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        initialTouchX = event.getRawX();
+                        initialButtonX = view.getX();
+                        dragged = false;
+                        return true;
+
+                    case MotionEvent.ACTION_MOVE:
+                        float distance = event.getRawX() - initialTouchX;
+                        if (Math.abs(distance) >= dp(6)) {
+                            dragged = true;
+                        }
+                        if (dragged) {
+                            float maximum = Math.max(0, root.getWidth() - view.getWidth());
+                            view.setX(Math.max(0, Math.min(maximum, initialButtonX + distance)));
+                        }
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                        if (!dragged) {
+                            view.performClick();
+                            showSettingsDialog();
+                        }
+                        return true;
+
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private void showSettingsDialog() {
+        boolean landscape = isLandscape();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = dp(20);
+        content.setPadding(padding, dp(8), padding, 0);
+
+        TextView firstLabel = createLabel(landscape ? R.string.left_view : R.string.top_view);
+        Spinner firstSpinner = createSiteSpinner(firstSiteIndex);
+        TextView secondLabel = createLabel(landscape ? R.string.right_view : R.string.bottom_view);
+        Spinner secondSpinner = createSiteSpinner(secondSiteIndex);
+        TextView splitLabel = createLabel(R.string.split);
+        TextView percentages = new TextView(this);
+        percentages.setTextSize(16);
+        SeekBar splitBar = new SeekBar(this);
+        splitBar.setMax(MAX_SPLIT - MIN_SPLIT);
+        splitBar.setProgress(splitPercent - MIN_SPLIT);
+
+        updatePercentages(percentages, splitPercent);
+        splitBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                updatePercentages(percentages, progress + MIN_SPLIT);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
+        content.addView(firstLabel);
+        content.addView(firstSpinner);
+        content.addView(secondLabel);
+        content.addView(secondSpinner);
+
+        Button configureUrlsButton = new Button(this);
+        configureUrlsButton.setText(R.string.configure_urls);
+        configureUrlsButton.setAllCaps(false);
+        // The listener is attached after the parent dialog is created.
+        content.addView(configureUrlsButton);
+
+        content.addView(splitLabel);
+        content.addView(splitBar);
+        content.addView(percentages);
+
+        Button aboutButton = new Button(this);
+        aboutButton.setText("\u24D8  " + getString(R.string.about));
+        aboutButton.setAllCaps(false);
+        content.addView(aboutButton);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.settings)
+                .setView(content)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.apply, null)
+                .create();
+
+        configureUrlsButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            showUrlSettingsDialog();
+        });
+
+        aboutButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            showAboutDialog();
+        });
+
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int newFirst = firstSpinner.getSelectedItemPosition();
+            int newSecond = secondSpinner.getSelectedItemPosition();
+            int newSplit = splitBar.getProgress() + MIN_SPLIT;
+            boolean firstChanged = newFirst != firstSiteIndex;
+            boolean secondChanged = newSecond != secondSiteIndex;
+
+            firstSiteIndex = newFirst;
+            secondSiteIndex = newSecond;
+            splitPercent = newSplit;
+            savePreferences();
+            applyLayout();
+
+            if (firstChanged) {
+                loadSite(firstWebView, firstSiteIndex);
+            }
+            if (secondChanged) {
+                loadSite(secondWebView, secondSiteIndex);
+            }
+            dialog.dismiss();
+            hideSystemBars();
+        }));
+
+        dialog.setOnDismissListener(ignored -> hideSystemBars());
+        dialog.show();
+    }
+
+    private void showAboutDialog() {
+        String version = getString(R.string.unknown_version);
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {}
+
+        TextView details = new TextView(this);
+        int padding = dp(24);
+        details.setPadding(padding, dp(8), padding, dp(8));
+        details.setTextSize(15);
+        details.setTextColor(Color.DKGRAY);
+        details.setAutoLinkMask(android.text.util.Linkify.WEB_URLS | android.text.util.Linkify.EMAIL_ADDRESSES);
+        details.setText(getString(R.string.about_body, version, AUTHOR_NAME, AUTHOR_EMAIL,
+                PROJECT_WEBSITE, SOURCE_REPOSITORY));
+
+        AlertDialog aboutDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.about_title)
+                .setView(details)
+                .setNegativeButton(R.string.close, null)
+                .setNeutralButton(R.string.third_party_licenses,
+                        (dialog, which) -> showThirdPartyLicenses())
+                .setPositiveButton(R.string.contact, (dialog, which) -> {
+                    Intent email = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + AUTHOR_EMAIL));
+                    startActivity(email);
+                })
+                .create();
+        aboutDialog.setOnDismissListener(ignored -> hideSystemBars());
+        aboutDialog.show();
+    }
+
+    private void showThirdPartyLicenses() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.third_party_licenses)
+                .setMessage(R.string.third_party_body)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private void showUrlSettingsDialog() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = dp(20);
+        content.setPadding(padding, dp(8), padding, dp(8));
+
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        for (int index = 0; index < siteUrls.size(); index++) {
+            addUrlEditorRow(rows, siteNames.get(index), siteUrls.get(index));
+        }
+        content.addView(rows);
+
+        Button addButton = createActionButton("\uFF0B  " + getString(R.string.add_url), 0xFF00897B);
+        addButton.setOnClickListener(view -> addUrlEditorRow(rows, "", ""));
+        LinearLayout.LayoutParams fullWidth = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        fullWidth.setMargins(0, dp(10), 0, dp(8));
+        content.addView(addButton, fullWidth);
+
+        LinearLayout separator = new LinearLayout(this);
+        separator.setGravity(Gravity.CENTER_VERTICAL);
+        View leftLine = new View(this);
+        leftLine.setBackgroundColor(0xFFCCCCCC);
+        TextView sectionLabel = new TextView(this);
+        sectionLabel.setText(R.string.manage_list);
+        sectionLabel.setTextColor(0xFF777777);
+        sectionLabel.setTextSize(12);
+        sectionLabel.setGravity(Gravity.CENTER);
+        sectionLabel.setPadding(dp(10), 0, dp(10), 0);
+        View rightLine = new View(this);
+        rightLine.setBackgroundColor(0xFFCCCCCC);
+        separator.addView(leftLine, new LinearLayout.LayoutParams(0, dp(1), 1));
+        separator.addView(sectionLabel);
+        separator.addView(rightLine, new LinearLayout.LayoutParams(0, dp(1), 1));
+        LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(32));
+        content.addView(separator, separatorParams);
+
+        Button importButton = createActionButton("\u21E7  " + getString(R.string.import_json), 0xFF1565C0);
+        Button scanButton = createActionButton("\u25A3  " + getString(R.string.scan_qr), 0xFF7B2CBF);
+        Button exportButton = createActionButton("\u21E9  " + getString(R.string.export_json), 0xFF1565C0);
+        Button qrButton = createActionButton("\u25A6  " + getString(R.string.show_qr), 0xFF7B2CBF);
+        exportButton.setOnClickListener(view -> createJsonFile());
+        qrButton.setOnClickListener(view -> showQrCode());
+
+        LinearLayout managementGrid = new LinearLayout(this);
+        managementGrid.setOrientation(LinearLayout.VERTICAL);
+        addManagementRow(managementGrid, importButton, scanButton);
+        addManagementRow(managementGrid, exportButton, qrButton);
+        content.addView(managementGrid);
+
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(content);
+
+        AlertDialog urlDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.configure_urls)
+                .setView(scrollView)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.save, null)
+                .create();
+
+        importButton.setOnClickListener(view -> {
+            urlDialog.dismiss();
+            openJsonFile();
+        });
+        scanButton.setOnClickListener(view -> {
+            urlDialog.dismiss();
+            scanQrCode();
+        });
+
+        urlDialog.setOnShowListener(ignored -> {
+            urlDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                ArrayList<String> newNames = new ArrayList<>();
+                ArrayList<String> newUrls = new ArrayList<>();
+                for (int index = 0; index < rows.getChildCount(); index++) {
+                    LinearLayout row = (LinearLayout) rows.getChildAt(index);
+                    LinearLayout fieldColumn = (LinearLayout) row.getChildAt(0);
+                    EditText nameField = (EditText) fieldColumn.getChildAt(0);
+                    EditText urlField = (EditText) fieldColumn.getChildAt(1);
+                    String name = nameField.getText().toString().trim();
+                    String url = urlField.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        nameField.setError(getString(R.string.name_required));
+                        nameField.requestFocus();
+                        return;
+                    }
+                    if (!isValidWebUrl(url)) {
+                        urlField.setError(getString(R.string.invalid_url));
+                        urlField.requestFocus();
+                        return;
+                    }
+                    newNames.add(name);
+                    newUrls.add(url);
+                }
+
+                siteNames.clear();
+                siteNames.addAll(newNames);
+                siteUrls.clear();
+                siteUrls.addAll(newUrls);
+                firstSiteIndex = clampIndex(firstSiteIndex);
+                secondSiteIndex = clampIndex(secondSiteIndex);
+                saveSites();
+                savePreferences();
+                loadSite(firstWebView, firstSiteIndex);
+                loadSite(secondWebView, secondSiteIndex);
+                urlDialog.dismiss();
+            });
+
+        });
+
+        urlDialog.setOnDismissListener(ignored -> hideSystemBars());
+        urlDialog.show();
+    }
+
+    private Button createActionButton(String text, int color) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextColor(color);
+        button.setTextSize(14);
+        button.setAllCaps(false);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(8), 0, dp(8), 0);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.TRANSPARENT);
+        background.setStroke(dp(1), color);
+        background.setCornerRadius(dp(8));
+        button.setBackground(background);
+        return button;
+    }
+
+    private void addManagementRow(LinearLayout grid, Button first, Button second) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams firstParams = new LinearLayout.LayoutParams(0, dp(52), 1);
+        firstParams.setMargins(0, dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams secondParams = new LinearLayout.LayoutParams(0, dp(52), 1);
+        secondParams.setMargins(dp(4), dp(4), 0, dp(4));
+        row.addView(first, firstParams);
+        row.addView(second, secondParams);
+        grid.addView(row);
+    }
+
+    private void addUrlEditorRow(LinearLayout rows, String name, String url) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(5), dp(8), dp(5));
+        GradientDrawable card = new GradientDrawable();
+        card.setColor(0xFFF7F7F7);
+        card.setStroke(dp(1), 0xFFD5D5D5);
+        card.setCornerRadius(dp(8));
+        row.setBackground(card);
+
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        EditText nameField = new EditText(this);
+        nameField.setText(name);
+        nameField.setHint(R.string.name_hint);
+        nameField.setSingleLine(true);
+        nameField.setTextSize(15);
+        nameField.setPadding(dp(4), 0, dp(4), 0);
+        fields.addView(nameField, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
+
+        EditText urlField = new EditText(this);
+        urlField.setText(url);
+        urlField.setHint(R.string.url_hint);
+        urlField.setSingleLine(true);
+        urlField.setTextSize(13);
+        urlField.setPadding(dp(4), 0, dp(4), 0);
+        urlField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        fields.addView(urlField, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
+        row.addView(fields, new LinearLayout.LayoutParams(0, dp(76), 1));
+
+        Button deleteButton = createActionButton("\u2715", 0xFFD32F2F);
+        deleteButton.setContentDescription(getString(R.string.delete_url));
+        deleteButton.setOnClickListener(view -> {
+            if (rows.getChildCount() > 1) {
+                rows.removeView(row);
+            } else {
+                urlField.setError(getString(R.string.one_url_required));
+            }
+        });
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        deleteParams.setMargins(dp(8), 0, 0, 0);
+        row.addView(deleteButton, deleteParams);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(88));
+        rowParams.setMargins(0, 0, 0, dp(6));
+        rows.addView(row, rowParams);
+    }
+
+    private void openJsonFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        startActivityForResult(intent, REQUEST_IMPORT_JSON);
+    }
+
+    private void createJsonFile() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "split-view-browser-urls.json");
+        startActivityForResult(intent, REQUEST_EXPORT_JSON);
+    }
+
+    private void scanQrCode() {
+        IntentIntegrator integrator = new IntentIntegrator(this);
+        integrator.setDesiredBarcodeFormats(java.util.Collections.singleton(IntentIntegrator.QR_CODE));
+        integrator.setPrompt(getString(R.string.scan_qr_prompt));
+        integrator.setBeepEnabled(false);
+        integrator.setOrientationLocked(false);
+        integrator.initiateScan();
+    }
+
+    private void showQrCode() {
+        try {
+            String json = createSitesJson();
+            BitMatrix matrix = new MultiFormatWriter().encode(json, BarcodeFormat.QR_CODE, 900, 900);
+            Bitmap bitmap = Bitmap.createBitmap(matrix.getWidth(), matrix.getHeight(), Bitmap.Config.RGB_565);
+            for (int y = 0; y < matrix.getHeight(); y++) {
+                for (int x = 0; x < matrix.getWidth(); x++) {
+                    bitmap.setPixel(x, y, matrix.get(x, y) ? Color.BLACK : Color.WHITE);
+                }
+            }
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(bitmap);
+            image.setAdjustViewBounds(true);
+            int padding = dp(12);
+            image.setPadding(padding, padding, padding, padding);
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.share_qr)
+                    .setView(image)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+        } catch (Exception error) {
+            Toast.makeText(this, R.string.qr_too_large, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String createSitesJson() throws JSONException {
+        JSONObject rootObject = new JSONObject();
+        rootObject.put("format", "split-view-browser");
+        rootObject.put("version", 1);
+        JSONArray sites = new JSONArray();
+        for (int index = 0; index < siteUrls.size(); index++) {
+            JSONObject site = new JSONObject();
+            site.put("name", siteNames.get(index));
+            site.put("url", siteUrls.get(index));
+            sites.put(site);
+        }
+        rootObject.put("sites", sites);
+        return rootObject.toString();
+    }
+
+    private ImportedSites parseSitesJson(String json) throws JSONException {
+        JSONObject rootObject = new JSONObject(json);
+        if (!"split-view-browser".equals(rootObject.optString("format"))
+                || rootObject.optInt("version", -1) != 1) {
+            throw new JSONException("Unsupported format");
+        }
+        JSONArray sites = rootObject.getJSONArray("sites");
+        if (sites.length() == 0) throw new JSONException("Empty site list");
+        ImportedSites imported = new ImportedSites();
+        for (int index = 0; index < sites.length(); index++) {
+            JSONObject site = sites.getJSONObject(index);
+            String name = site.getString("name").trim();
+            String url = site.getString("url").trim();
+            if (name.isEmpty() || !isValidWebUrl(url)) throw new JSONException("Invalid site");
+            imported.names.add(name);
+            imported.urls.add(url);
+        }
+        return imported;
+    }
+
+    private void handleImportedJson(String json) {
+        if (json == null) {
+            Toast.makeText(this, R.string.invalid_import, Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            ImportedSites imported = parseSitesJson(json);
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.import_preview_title)
+                    .setMessage(getString(R.string.import_preview_message, imported.urls.size()))
+                    .setNegativeButton(R.string.cancel, null)
+                    .setNeutralButton(R.string.add_entries, (dialog, which) -> applyImportedSites(imported, false))
+                    .setPositiveButton(R.string.replace_entries, (dialog, which) -> applyImportedSites(imported, true))
+                    .show();
+        } catch (JSONException error) {
+            Toast.makeText(this, R.string.invalid_import, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void applyImportedSites(ImportedSites imported, boolean replace) {
+        if (replace) {
+            siteNames.clear();
+            siteUrls.clear();
+        }
+        HashSet<String> existingUrls = new HashSet<>(siteUrls);
+        for (int index = 0; index < imported.urls.size(); index++) {
+            String url = imported.urls.get(index);
+            if (existingUrls.add(url)) {
+                siteNames.add(imported.names.get(index));
+                siteUrls.add(url);
+            }
+        }
+        firstSiteIndex = clampIndex(firstSiteIndex);
+        secondSiteIndex = clampIndex(secondSiteIndex);
+        saveSites();
+        savePreferences();
+        loadSite(firstWebView, firstSiteIndex);
+        loadSite(secondWebView, secondSiteIndex);
+        Toast.makeText(this, R.string.import_success, Toast.LENGTH_SHORT).show();
+    }
+
+    private String readText(Uri uri) throws IOException {
+        StringBuilder text = new StringBuilder();
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) text.append(line);
+        }
+        return text.toString();
+    }
+
+    
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        IntentResult scanResult = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
+        if (scanResult != null) {
+            if (scanResult.getContents() != null) {
+                handleImportedJson(scanResult.getContents());
+            }
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            if (requestCode == REQUEST_IMPORT_JSON) {
+                handleImportedJson(readText(uri));
+            } else if (requestCode == REQUEST_EXPORT_JSON) {
+                try (OutputStream output = getContentResolver().openOutputStream(uri)) {
+                    if (output == null) throw new IOException("Cannot open output");
+                    output.write(createSitesJson().getBytes(StandardCharsets.UTF_8));
+                }
+                Toast.makeText(this, R.string.export_success, Toast.LENGTH_SHORT).show();
+            }
+        } catch (IOException | JSONException error) {
+            Toast.makeText(this, R.string.file_operation_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static class ImportedSites {
+        final ArrayList<String> names = new ArrayList<>();
+        final ArrayList<String> urls = new ArrayList<>();
+    }
+
+    private boolean isValidWebUrl(String url) {
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        return uri.getHost() != null
+                && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+    }
+
+    private void loadSites(SharedPreferences preferences) {
+        String[] defaultNames = getResources().getStringArray(R.array.site_names);
+        String[] defaultUrls = getResources().getStringArray(R.array.site_urls);
+        if (defaultNames.length == 0 || defaultNames.length != defaultUrls.length) {
+            throw new IllegalStateException("site_names and site_urls must have the same non-zero length");
+        }
+
+        int savedCount = preferences.getInt(PREF_SITE_COUNT, -1);
+        if (savedCount > 0) {
+            for (int index = 0; index < savedCount; index++) {
+                siteNames.add(preferences.getString(PREF_NAME_PREFIX + index, getString(R.string.unnamed_site)));
+                siteUrls.add(preferences.getString(PREF_URL_PREFIX + index, defaultUrls[0]));
+            }
+        } else {
+            for (int index = 0; index < defaultUrls.length; index++) {
+                siteNames.add(defaultNames[index]);
+                siteUrls.add(preferences.getString(PREF_URL_PREFIX + index, defaultUrls[index]));
+            }
+        }
+    }
+
+    private void saveSites() {
+        SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+        editor.putInt(PREF_SITE_COUNT, siteUrls.size());
+        for (int index = 0; index < siteUrls.size(); index++) {
+            editor.putString(PREF_NAME_PREFIX + index, siteNames.get(index));
+            editor.putString(PREF_URL_PREFIX + index, siteUrls.get(index));
+        }
+        editor.apply();
+    }
+
+    private TextView createLabel(int stringResource) {
+        TextView label = new TextView(this);
+        label.setText(stringResource);
+        label.setTextSize(16);
+        label.setTextColor(Color.DKGRAY);
+        label.setPadding(0, dp(12), 0, dp(4));
+        return label;
+    }
+
+    private Spinner createSiteSpinner(int selectedIndex) {
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this,
+                android.R.layout.simple_spinner_item,
+                siteNames
+        );
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(selectedIndex);
+        return spinner;
+    }
+
+    private void updatePercentages(TextView view, int firstPercent) {
+        String firstPosition = isLandscape() ? getString(R.string.left_view) : getString(R.string.top_view);
+        String secondPosition = isLandscape() ? getString(R.string.right_view) : getString(R.string.bottom_view);
+        view.setText(firstPosition + ": " + firstPercent + "%    "
+                + secondPosition + ": " + (100 - firstPercent) + "%");
+    }
+
+    private void loadSite(WebView webView, int siteIndex) {
+        webView.loadUrl(siteUrls.get(siteIndex));
+    }
+
+    private void applyLayout() {
+        boolean landscape = isLandscape();
+        browserContainer.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        if (landscape) {
+            firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, splitPercent
+            ));
+            secondWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, 100 - splitPercent
+            ));
+        } else {
+            firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, splitPercent
+            ));
+            secondWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 100 - splitPercent
+            ));
+        }
+
+        root.post(() -> {
+            float maximum = Math.max(0, root.getWidth() - settingsButton.getWidth());
+            settingsButton.setX(Math.max(0, Math.min(maximum, settingsButton.getX())));
+        });
+    }
+
+    private boolean isLandscape() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private int clampIndex(int index) {
+        return Math.max(0, Math.min(siteUrls.size() - 1, index));
+    }
+
+    private int clampSplit(int value) {
+        return Math.max(MIN_SPLIT, Math.min(MAX_SPLIT, value));
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void savePreferences() {
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit()
+                .putInt(PREF_FIRST_SITE, firstSiteIndex)
+                .putInt(PREF_SECOND_SITE, secondSiteIndex)
+                .putInt(PREF_SPLIT, splitPercent)
+                .apply();
+    }
+
+    private void hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                );
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            );
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyLayout();
+        hideSystemBars();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            hideSystemBars();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (lastActiveWebView != null && lastActiveWebView.canGoBack()) {
+            lastActiveWebView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        firstWebView.destroy();
+        secondWebView.destroy();
+        super.onDestroy();
+    }
+}

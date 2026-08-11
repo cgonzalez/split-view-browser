@@ -1,0 +1,30 @@
+# Gradle build output and caches
+.gradle/
+**/build/
+
+# Local Android SDK configuration
+local.properties
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+captures/
+
+# Native build output
+.externalNativeBuild/
+.cxx/
+
+# Signing credentials and private keys
+keystore.properties
+*.jks
+*.keystore
+
+# Generated packages and diagnostics
+*.apk
+*.aab
+*.ap_
+*.hprof
+
+# Operating system files
+.DS_Store
+Thumbs.db
