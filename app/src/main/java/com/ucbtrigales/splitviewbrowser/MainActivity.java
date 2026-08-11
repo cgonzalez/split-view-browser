@@ -26,6 +26,7 @@ import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -95,13 +96,15 @@ public class MainActivity extends Activity {
         SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadSites(preferences);
         firstSiteIndex = clampIndex(preferences.getInt(PREF_FIRST_SITE, 0));
-        secondSiteIndex = clampIndex(preferences.getInt(PREF_SECOND_SITE, Math.min(1, siteUrls.size() - 1)));
+        secondSiteIndex = clampSecondIndex(preferences.getInt(PREF_SECOND_SITE, Math.min(1, siteUrls.size() - 1)));
         splitPercent = clampSplit(preferences.getInt(PREF_SPLIT, DEFAULT_SPLIT));
 
         createInterface();
         applyLayout();
         loadSite(firstWebView, firstSiteIndex);
-        loadSite(secondWebView, secondSiteIndex);
+        if (secondSiteIndex >= 0) {
+            loadSite(secondWebView, secondSiteIndex);
+        }
         hideSystemBars();
     }
 
@@ -224,9 +227,9 @@ public class MainActivity extends Activity {
         content.setPadding(padding, dp(8), padding, 0);
 
         TextView firstLabel = createLabel(landscape ? R.string.left_view : R.string.top_view);
-        Spinner firstSpinner = createSiteSpinner(firstSiteIndex);
+        Spinner firstSpinner = createSiteSpinner(firstSiteIndex, false);
         TextView secondLabel = createLabel(landscape ? R.string.right_view : R.string.bottom_view);
-        Spinner secondSpinner = createSiteSpinner(secondSiteIndex);
+        Spinner secondSpinner = createSiteSpinner(secondSiteIndex, true);
         TextView splitLabel = createLabel(R.string.split);
         TextView percentages = new TextView(this);
         percentages.setTextSize(16);
@@ -246,6 +249,20 @@ public class MainActivity extends Activity {
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
+        secondSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                boolean singleView = position == 0;
+                int visibility = singleView ? View.GONE : View.VISIBLE;
+                splitLabel.setVisibility(visibility);
+                splitBar.setVisibility(visibility);
+                percentages.setVisibility(visibility);
+                updatePercentages(percentages, singleView ? 100 : splitBar.getProgress() + MIN_SPLIT);
+            }
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
         });
 
         content.addView(firstLabel);
@@ -287,7 +304,7 @@ public class MainActivity extends Activity {
 
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             int newFirst = firstSpinner.getSelectedItemPosition();
-            int newSecond = secondSpinner.getSelectedItemPosition();
+            int newSecond = secondSpinner.getSelectedItemPosition() - 1;
             int newSplit = splitBar.getProgress() + MIN_SPLIT;
             boolean firstChanged = newFirst != firstSiteIndex;
             boolean secondChanged = newSecond != secondSiteIndex;
@@ -301,8 +318,14 @@ public class MainActivity extends Activity {
             if (firstChanged) {
                 loadSite(firstWebView, firstSiteIndex);
             }
-            if (secondChanged) {
+            if (secondChanged && secondSiteIndex >= 0) {
                 loadSite(secondWebView, secondSiteIndex);
+            } else if (secondChanged) {
+                secondWebView.stopLoading();
+                secondWebView.loadUrl("about:blank");
+                if (lastActiveWebView == secondWebView) {
+                    lastActiveWebView = firstWebView;
+                }
             }
             dialog.dismiss();
             hideSystemBars();
@@ -451,11 +474,14 @@ public class MainActivity extends Activity {
                 siteUrls.clear();
                 siteUrls.addAll(newUrls);
                 firstSiteIndex = clampIndex(firstSiteIndex);
-                secondSiteIndex = clampIndex(secondSiteIndex);
+                secondSiteIndex = clampSecondIndex(secondSiteIndex);
                 saveSites();
                 savePreferences();
                 loadSite(firstWebView, firstSiteIndex);
-                loadSite(secondWebView, secondSiteIndex);
+                if (secondSiteIndex >= 0) {
+                    loadSite(secondWebView, secondSiteIndex);
+                }
+                applyLayout();
                 urlDialog.dismiss();
             });
 
@@ -661,11 +687,14 @@ public class MainActivity extends Activity {
             }
         }
         firstSiteIndex = clampIndex(firstSiteIndex);
-        secondSiteIndex = clampIndex(secondSiteIndex);
+        secondSiteIndex = clampSecondIndex(secondSiteIndex);
         saveSites();
         savePreferences();
         loadSite(firstWebView, firstSiteIndex);
-        loadSite(secondWebView, secondSiteIndex);
+        if (secondSiteIndex >= 0) {
+            loadSite(secondWebView, secondSiteIndex);
+        }
+        applyLayout();
         Toast.makeText(this, R.string.import_success, Toast.LENGTH_SHORT).show();
     }
 
@@ -759,16 +788,21 @@ public class MainActivity extends Activity {
         return label;
     }
 
-    private Spinner createSiteSpinner(int selectedIndex) {
+    private Spinner createSiteSpinner(int selectedIndex, boolean includeNone) {
         Spinner spinner = new Spinner(this);
+        ArrayList<String> choices = new ArrayList<>();
+        if (includeNone) {
+            choices.add(getString(R.string.none));
+        }
+        choices.addAll(siteNames);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 this,
                 android.R.layout.simple_spinner_item,
-                siteNames
+                choices
         );
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
-        spinner.setSelection(selectedIndex);
+        spinner.setSelection(includeNone ? selectedIndex + 1 : selectedIndex);
         return spinner;
     }
 
@@ -787,20 +821,29 @@ public class MainActivity extends Activity {
         boolean landscape = isLandscape();
         browserContainer.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
-        if (landscape) {
+        if (secondSiteIndex < 0) {
+            secondWebView.setVisibility(View.GONE);
             firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.MATCH_PARENT, splitPercent
-            ));
-            secondWebView.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.MATCH_PARENT, 100 - splitPercent
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT
             ));
         } else {
-            firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, splitPercent
-            ));
-            secondWebView.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 100 - splitPercent
-            ));
+            secondWebView.setVisibility(View.VISIBLE);
+            if (landscape) {
+                firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.MATCH_PARENT, splitPercent
+                ));
+                secondWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.MATCH_PARENT, 100 - splitPercent
+                ));
+            } else {
+                firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, splitPercent
+                ));
+                secondWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 100 - splitPercent
+                ));
+            }
         }
 
         root.post(() -> {
@@ -815,6 +858,10 @@ public class MainActivity extends Activity {
 
     private int clampIndex(int index) {
         return Math.max(0, Math.min(siteUrls.size() - 1, index));
+    }
+
+    private int clampSecondIndex(int index) {
+        return index < 0 ? -1 : clampIndex(index);
     }
 
     private int clampSplit(int value) {

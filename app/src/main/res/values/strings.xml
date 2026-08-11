@@ -6,6 +6,7 @@
     <string name="left_view">Left view</string>
     <string name="right_view">Right view</string>
     <string name="split">Split</string>
+    <string name="none">None</string>
     <string name="configure_urls">Manage URL list</string>
     <string name="manage_list">MANAGE LIST</string>
     <string name="add_url">Add URL</string>
