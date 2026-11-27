@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private WebView firstWebView;
     private WebView secondWebView;
     private Button settingsButton;
+    private LinearLayout floatingControls;
     private WebView lastActiveWebView;
     private final ArrayList<String> siteNames = new ArrayList<>();
     private final ArrayList<String> siteUrls = new ArrayList<>();
@@ -138,12 +139,34 @@ public class MainActivity extends Activity {
         buttonBackground.setCornerRadii(new float[]{
                 0, 0, 0, 0, dp(12), dp(12), dp(12), dp(12)
         });
-        settingsButton.setBackground(buttonBackground);
+        floatingControls = new LinearLayout(this);
+        floatingControls.setOrientation(LinearLayout.HORIZONTAL);
+        floatingControls.setBackground(buttonBackground);
+        settingsButton.setBackgroundColor(Color.TRANSPARENT);
+        settingsButton.setOnClickListener(view -> showSettingsDialog());
+        floatingControls.addView(settingsButton, new LinearLayout.LayoutParams(dp(64), dp(48)));
 
-        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(dp(64), dp(42));
+        Button reloadButton = new Button(this);
+        reloadButton.setText("\u21BB");
+        reloadButton.setTextColor(Color.WHITE);
+        reloadButton.setTextSize(24);
+        reloadButton.setAllCaps(false);
+        reloadButton.setPadding(0, 0, 0, 0);
+        reloadButton.setBackgroundColor(Color.TRANSPARENT);
+        reloadButton.setContentDescription(getString(R.string.reload_pages));
+        reloadButton.setOnClickListener(view -> {
+            firstWebView.reload();
+            if (secondWebView.getVisibility() == View.VISIBLE) {
+                secondWebView.reload();
+            }
+        });
+        floatingControls.addView(reloadButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(dp(112), dp(48));
         buttonParams.gravity = Gravity.TOP | Gravity.START;
-        root.addView(settingsButton, buttonParams);
-        configureDraggableSettingsButton();
+        root.addView(floatingControls, buttonParams);
+        configureDraggableButton(settingsButton);
+        configureDraggableButton(reloadButton);
 
         setContentView(root);
     }
@@ -177,8 +200,8 @@ public class MainActivity extends Activity {
         return webView;
     }
 
-    private void configureDraggableSettingsButton() {
-        settingsButton.setOnTouchListener(new View.OnTouchListener() {
+    private void configureDraggableButton(Button button) {
+        button.setOnTouchListener(new View.OnTouchListener() {
             private float initialTouchX;
             private float initialButtonX;
             private boolean dragged;
@@ -188,7 +211,7 @@ public class MainActivity extends Activity {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         initialTouchX = event.getRawX();
-                        initialButtonX = view.getX();
+                        initialButtonX = floatingControls.getX();
                         dragged = false;
                         return true;
 
@@ -198,15 +221,14 @@ public class MainActivity extends Activity {
                             dragged = true;
                         }
                         if (dragged) {
-                            float maximum = Math.max(0, root.getWidth() - view.getWidth());
-                            view.setX(Math.max(0, Math.min(maximum, initialButtonX + distance)));
+                            float maximum = Math.max(0, root.getWidth() - floatingControls.getWidth());
+                            floatingControls.setX(Math.max(0, Math.min(maximum, initialButtonX + distance)));
                         }
                         return true;
 
                     case MotionEvent.ACTION_UP:
                         if (!dragged) {
                             view.performClick();
-                            showSettingsDialog();
                         }
                         return true;
 
@@ -846,8 +868,8 @@ public class MainActivity extends Activity {
         }
 
         root.post(() -> {
-            float maximum = Math.max(0, root.getWidth() - settingsButton.getWidth());
-            settingsButton.setX(Math.max(0, Math.min(maximum, settingsButton.getX())));
+            float maximum = Math.max(0, root.getWidth() - floatingControls.getWidth());
+            floatingControls.setX(Math.max(0, Math.min(maximum, floatingControls.getX())));
         });
     }
 

@@ -84,9 +84,8 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 
 
 .section-intro { max-width: 680px; color: var(--muted); }
-.screenshot-placeholder { display: grid; place-content: center; gap: 4px; width: 100%; aspect-ratio: 16 / 10; padding: 24px; border: 1px dashed #80cbc4; border-radius: 6px; color: #00695c; text-align: center; background: linear-gradient(135deg, #f1f8f7, #e0f2f1); }
-.screenshot-placeholder span { font-weight: 700; }
-.screenshot-placeholder small { color: var(--muted); }
-.hero-placeholder { aspect-ratio: 620 / 450; min-height: 260px; }
 .gallery figure { padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .gallery figcaption { padding-inline: 2px; }
+
+.intro-image img { display: block; height: 450px; max-width: 100%; object-fit: contain; }
+.gallery img { display: block; height: 520px; max-width: 100%; object-fit: contain; }

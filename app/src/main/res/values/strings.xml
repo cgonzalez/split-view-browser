@@ -45,4 +45,5 @@
     <string name="contact">Contact</string>
     <string name="github_sponsor">Sponsor on GitHub</string>
     <string name="close">Close</string>
+    <string name="reload_pages">Reload pages</string>
 </resources>
