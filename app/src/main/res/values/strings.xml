@@ -39,9 +39,10 @@
     <string name="about">About</string>
     <string name="about_title">About Split View Browser</string>
     <string name="unknown_version">Unknown</string>
-    <string name="about_body">Version %1$s\n\nDual-view Android browser.\n\nAuthor\n%2$s\n%3$s\n\nCopyright © 2026 %2$s\nLicensed under the GNU General Public License v3.0 or later.\n\nWebsite (placeholder)\n%4$s\n\nSource code (placeholder)\n%5$s\n\nDonations will be enabled when an official funding page is available.</string>
+    <string name="about_body">Version %1$s\n\nDual-view Android browser.\n\nAuthor\n%2$s\n%3$s\n\nCopyright © 2026 %2$s\nLicensed under the GNU General Public License v3.0 or later.\n\nWebsite\n%4$s\n\nSource code\n%5$s\n\nGitHub Sponsors\n%6$s</string>
     <string name="third_party_licenses">Third-party licenses</string>
     <string name="third_party_body">ZXing Core and ZXing Android Embedded\nCopyright ZXing authors and Journey Mobile\nLicensed under the Apache License 2.0.</string>
     <string name="contact">Contact</string>
+    <string name="github_sponsor">Sponsor on GitHub</string>
     <string name="close">Close</string>
 </resources>

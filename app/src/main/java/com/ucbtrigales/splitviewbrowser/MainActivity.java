@@ -72,9 +72,10 @@ public class MainActivity extends Activity {
     private static final int REQUEST_IMPORT_JSON = 1001;
     private static final int REQUEST_EXPORT_JSON = 1002;
     private static final String AUTHOR_NAME = "Christian González G.";
-    private static final String AUTHOR_EMAIL = "chgonzalezg.com";
-    private static final String PROJECT_WEBSITE = "https://example.com/split-view-browser";
-    private static final String SOURCE_REPOSITORY = "https://github.com/USERNAME/split-view-browser";
+    private static final String AUTHOR_EMAIL = "chgonzalezg@gmail.com";
+    private static final String PROJECT_WEBSITE = "https://cgonzalez.github.io/split-view-browser/";
+    private static final String SOURCE_REPOSITORY = "https://github.com/cgonzalez/split-view-browser";
+    private static final String GITHUB_SPONSORS = "https://github.com/sponsors/cgonzalez";
 
     private FrameLayout root;
     private LinearLayout browserContainer;
@@ -348,7 +349,7 @@ public class MainActivity extends Activity {
         details.setTextColor(Color.DKGRAY);
         details.setAutoLinkMask(android.text.util.Linkify.WEB_URLS | android.text.util.Linkify.EMAIL_ADDRESSES);
         details.setText(getString(R.string.about_body, version, AUTHOR_NAME, AUTHOR_EMAIL,
-                PROJECT_WEBSITE, SOURCE_REPOSITORY));
+                PROJECT_WEBSITE, SOURCE_REPOSITORY, GITHUB_SPONSORS));
 
         AlertDialog aboutDialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.about_title)
@@ -356,10 +357,8 @@ public class MainActivity extends Activity {
                 .setNegativeButton(R.string.close, null)
                 .setNeutralButton(R.string.third_party_licenses,
                         (dialog, which) -> showThirdPartyLicenses())
-                .setPositiveButton(R.string.contact, (dialog, which) -> {
-                    Intent email = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + AUTHOR_EMAIL));
-                    startActivity(email);
-                })
+                .setPositiveButton(R.string.github_sponsor, (dialog, which) ->
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_SPONSORS))))
                 .create();
         aboutDialog.setOnDismissListener(ignored -> hideSystemBars());
         aboutDialog.show();

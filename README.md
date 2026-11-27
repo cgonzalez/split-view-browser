@@ -59,9 +59,13 @@ Contact: chgonzalezg@gmail.com
 
 Split View Browser is free software licensed under GPL-3.0-or-later. See `LICENSE` for the complete license, `NOTICE` for third-party components, and `PRIVACY.md` for privacy information.
 
-Temporary project links:
+Project links:
 
-- Website: https://example.com/split-view-browser
-- Source: https://github.com/USERNAME/split-view-browser
+- Website: https://cgonzalez.github.io/split-view-browser/
+- Source: https://github.com/cgonzalez/split-view-browser
 
-These placeholders must be replaced before publishing. Donations are intentionally disabled until an official funding page is configured. The project uses only free and open-source QR dependencies so the same build can be distributed through GitHub, F-Droid, and Google Play.
+The project uses only free and open-source QR dependencies so the same build can be distributed through GitHub, F-Droid, and Google Play.
+
+## Sponsor
+
+You can support the development of Split View Browser through [GitHub Sponsors](https://github.com/sponsors/cgonzalez).
