@@ -46,4 +46,13 @@
     <string name="github_sponsor">Patrocinar en GitHub</string>
     <string name="close">Cerrar</string>
     <string name="reload_pages">Recargar páginas</string>
+    <string name="advanced_options">Opciones avanzadas</string>
+    <string name="software_rendering">Renderizado por software (experimental)</string>
+    <string name="software_rendering_help">Dibuja ambas vistas mediante software. Puede mejorar la respuesta en algunos dispositivos, incluso con la Soundcraft Ui24R. También puede ser más lento, consumir más memoria o causar problemas con videos y gráficos. Desactívalo si el resultado empeora.</string>
+    <string name="keep_screen_on">Mantener pantalla encendida</string>
+    <string name="keep_screen_on_help">Mantiene la pantalla activa mientras la aplicación está visible. Desactívalo para usar el tiempo de espera normal del dispositivo.</string>
+    <string name="option_help">Ayuda: %1$s</string>
+    <string name="choose_url">Elegir URL</string>
+    <string name="choose_top_url">URL del panel superior</string>
+    <string name="choose_bottom_url">URL del panel inferior</string>
 </resources>

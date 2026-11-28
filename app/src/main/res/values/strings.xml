@@ -46,4 +46,13 @@
     <string name="github_sponsor">Sponsor on GitHub</string>
     <string name="close">Close</string>
     <string name="reload_pages">Reload pages</string>
+    <string name="advanced_options">Advanced options</string>
+    <string name="software_rendering">Software rendering (experimental)</string>
+    <string name="software_rendering_help">Draw both views using software. This may improve responsiveness on some devices, including with the Soundcraft Ui24R. It may also be slower, use more memory, or cause video and graphics problems. Turn it off if the result is worse.</string>
+    <string name="keep_screen_on">Keep screen on</string>
+    <string name="keep_screen_on_help">Keep the screen awake while the app is visible. Turn this off to let the device use its normal screen timeout.</string>
+    <string name="option_help">Help: %1$s</string>
+    <string name="choose_url">Choose URL</string>
+    <string name="choose_top_url">Top panel URL</string>
+    <string name="choose_bottom_url">Bottom panel URL</string>
 </resources>

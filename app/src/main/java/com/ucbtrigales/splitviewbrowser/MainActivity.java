@@ -36,6 +36,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -63,6 +64,8 @@ public class MainActivity extends Activity {
     private static final String PREF_FIRST_SITE = "first_site";
     private static final String PREF_SECOND_SITE = "second_site";
     private static final String PREF_SPLIT = "split";
+    private static final String PREF_SOFTWARE_RENDERING = "software_rendering";
+    private static final String PREF_KEEP_SCREEN_ON = "keep_screen_on";
     private static final String PREF_URL_PREFIX = "site_url_";
     private static final String PREF_NAME_PREFIX = "site_name_";
     private static final String PREF_SITE_COUNT = "site_count";
@@ -83,6 +86,13 @@ public class MainActivity extends Activity {
     private WebView secondWebView;
     private Button settingsButton;
     private LinearLayout floatingControls;
+    private Button firstUrlButton;
+    private Button secondUrlButton;
+    private Button firstReloadButton;
+    private Button secondReloadButton;
+    private View panelDivider;
+    private LinearLayout bottomControls;
+    private LinearLayout topControls;
     private WebView lastActiveWebView;
     private final ArrayList<String> siteNames = new ArrayList<>();
     private final ArrayList<String> siteUrls = new ArrayList<>();
@@ -94,8 +104,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        updateScreenAwake(preferences.getBoolean(PREF_KEEP_SCREEN_ON, true));
         loadSites(preferences);
         firstSiteIndex = clampIndex(preferences.getInt(PREF_FIRST_SITE, 0));
         secondSiteIndex = clampSecondIndex(preferences.getInt(PREF_SECOND_SITE, Math.min(1, siteUrls.size() - 1)));
@@ -134,47 +144,127 @@ public class MainActivity extends Activity {
         settingsButton.setAllCaps(false);
         settingsButton.setPadding(dp(14), 0, dp(14), 0);
 
-        GradientDrawable buttonBackground = new GradientDrawable();
-        buttonBackground.setColor(0x99000000);
-        buttonBackground.setCornerRadii(new float[]{
-                0, 0, 0, 0, dp(12), dp(12), dp(12), dp(12)
-        });
-        floatingControls = new LinearLayout(this);
-        floatingControls.setOrientation(LinearLayout.HORIZONTAL);
-        floatingControls.setBackground(buttonBackground);
+        GradientDrawable buttonBackground = createControlBackground();
+        topControls = new LinearLayout(this);
+        topControls.setOrientation(LinearLayout.HORIZONTAL);
+        topControls.setBackground(buttonBackground);
+        floatingControls = topControls;
+
+        firstUrlButton = createUrlButton(true);
+        topControls.addView(firstUrlButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         settingsButton.setBackgroundColor(Color.TRANSPARENT);
         settingsButton.setOnClickListener(view -> showSettingsDialog());
-        floatingControls.addView(settingsButton, new LinearLayout.LayoutParams(dp(64), dp(48)));
+        // Add settings after reload so the top control order is URL, reload, settings.
 
-        Button reloadButton = new Button(this);
-        reloadButton.setText("\u21BB");
-        reloadButton.setTextColor(Color.WHITE);
-        reloadButton.setTextSize(24);
-        reloadButton.setAllCaps(false);
-        reloadButton.setPadding(0, 0, 0, 0);
-        reloadButton.setBackgroundColor(Color.TRANSPARENT);
-        reloadButton.setContentDescription(getString(R.string.reload_pages));
-        reloadButton.setOnClickListener(view -> {
-            firstWebView.reload();
-            if (secondWebView.getVisibility() == View.VISIBLE) {
-                secondWebView.reload();
-            }
-        });
-        floatingControls.addView(reloadButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        firstReloadButton = createReloadButton(firstWebView);
+        topControls.addView(firstReloadButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        topControls.addView(settingsButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(dp(112), dp(48));
-        buttonParams.gravity = Gravity.TOP | Gravity.START;
+        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(dp(160), dp(48));
+        buttonParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         root.addView(floatingControls, buttonParams);
-        configureDraggableButton(settingsButton);
-        configureDraggableButton(reloadButton);
+        bottomControls = new LinearLayout(this);
+        bottomControls.setOrientation(LinearLayout.HORIZONTAL);
+        bottomControls.setBackground(createControlBackground());
+        secondUrlButton = createUrlButton(false);
+        secondReloadButton = createReloadButton(secondWebView);
+        bottomControls.addView(secondUrlButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        bottomControls.addView(secondReloadButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(dp(96), dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        root.addView(bottomControls, bottomParams);
+        panelDivider = new View(this);
+        panelDivider.setBackgroundColor(0xFF78909C);
+        root.addView(panelDivider);
+        configureDraggableButton(settingsButton, topControls);
+        configureDraggableButton(firstReloadButton, topControls);
+        configureDraggableButton(secondUrlButton, bottomControls);
+        configureDraggableButton(secondReloadButton, bottomControls);
+        root.bringChildToFront(panelDivider);
+        root.bringChildToFront(floatingControls);
+        root.bringChildToFront(bottomControls);
 
         setContentView(root);
+    }
+
+    private GradientDrawable createControlBackground() {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0x99000000);
+        background.setCornerRadius(dp(12));
+        return background;
+    }
+
+    private Button createUrlButton(boolean firstPanel) {
+        Button button = new Button(this);
+        button.setBackground(createIconBackground(R.drawable.ic_globe));
+        button.setText("");
+        button.setTextColor(Color.WHITE);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setGravity(Gravity.CENTER);
+        button.setAllCaps(false);
+        button.setPadding(0, 0, 0, 0);
+        button.setContentDescription(getString(R.string.choose_url));
+        button.setOnClickListener(view -> showPanelUrlDialog(firstPanel));
+        return button;
+    }
+
+    private android.graphics.drawable.Drawable createIconBackground(int iconResource) {
+        android.graphics.drawable.Drawable icon = getDrawable(iconResource);
+        if (icon == null) return null;
+        android.graphics.drawable.LayerDrawable background = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{icon});
+        background.setLayerSize(0, dp(24), dp(24));
+        background.setLayerGravity(0, Gravity.CENTER);
+        background.setTint(Color.WHITE);
+        return background;
+    }
+
+    private Button createReloadButton(WebView target) {
+        Button button = new Button(this);
+        button.setText("\u21BB");
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(24);
+        button.setAllCaps(false);
+        button.setPadding(0, 0, 0, 0);
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setContentDescription(getString(R.string.reload_pages));
+        button.setOnClickListener(view -> target.reload());
+        return button;
+    }
+
+    private void showPanelUrlDialog(boolean firstPanel) {
+        int selected = firstPanel ? firstSiteIndex : secondSiteIndex;
+        Spinner spinner = createSiteSpinner(selected, !firstPanel);
+        new AlertDialog.Builder(this)
+                .setTitle(firstPanel ? R.string.choose_top_url : R.string.choose_bottom_url)
+                .setView(spinner)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.apply, (dialog, which) -> {
+                    int index = spinner.getSelectedItemPosition() - (firstPanel ? 0 : 1);
+                    if (firstPanel) {
+                        firstSiteIndex = clampIndex(index);
+                        savePreferences();
+                        loadSite(firstWebView, firstSiteIndex);
+                    } else {
+                        secondSiteIndex = index < 0 ? -1 : clampIndex(index);
+                        savePreferences();
+                        if (secondSiteIndex >= 0) loadSite(secondWebView, secondSiteIndex);
+                        else secondWebView.loadUrl("about:blank");
+                        applyLayout();
+                    }
+                    hideSystemBars();
+                }).setOnDismissListener(dialog -> hideSystemBars()).show();
     }
 
     private WebView createWebView() {
         WebView webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
         webView.setWebViewClient(new WebViewClient());
+        webView.setLayerType(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(PREF_SOFTWARE_RENDERING, false)
+                ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -200,7 +290,7 @@ public class MainActivity extends Activity {
         return webView;
     }
 
-    private void configureDraggableButton(Button button) {
+    private void configureDraggableButton(Button button, LinearLayout controlGroup) {
         button.setOnTouchListener(new View.OnTouchListener() {
             private float initialTouchX;
             private float initialButtonX;
@@ -211,7 +301,7 @@ public class MainActivity extends Activity {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         initialTouchX = event.getRawX();
-                        initialButtonX = floatingControls.getX();
+                        initialButtonX = controlGroup.getX();
                         dragged = false;
                         return true;
 
@@ -221,8 +311,18 @@ public class MainActivity extends Activity {
                             dragged = true;
                         }
                         if (dragged) {
-                            float maximum = Math.max(0, root.getWidth() - floatingControls.getWidth());
-                            floatingControls.setX(Math.max(0, Math.min(maximum, initialButtonX + distance)));
+                            float panelLeft = 0;
+                            float panelRight = root.getWidth();
+                            if (isLandscape() && secondSiteIndex >= 0) {
+                                if (controlGroup == topControls) {
+                                    panelRight = firstWebView.getWidth();
+                                } else {
+                                    panelLeft = firstWebView.getWidth();
+                                }
+                            }
+                            float minimum = panelLeft;
+                            float maximum = Math.max(minimum, panelRight - controlGroup.getWidth());
+                            controlGroup.setX(Math.max(minimum, Math.min(maximum, initialButtonX + distance)));
                         }
                         return true;
 
@@ -303,14 +403,36 @@ public class MainActivity extends Activity {
         content.addView(splitBar);
         content.addView(percentages);
 
+        SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        LinearLayout advancedContent = new LinearLayout(this);
+        advancedContent.setOrientation(LinearLayout.VERTICAL);
+        advancedContent.setVisibility(View.GONE);
+        Button advancedButton = new Button(this);
+        advancedButton.setAllCaps(false);
+        advancedButton.setText("\u25b8  " + getString(R.string.advanced_options));
+        advancedButton.setOnClickListener(view -> {
+            boolean expand = advancedContent.getVisibility() != View.VISIBLE;
+            advancedContent.setVisibility(expand ? View.VISIBLE : View.GONE);
+            advancedButton.setText((expand ? "\u25be  " : "\u25b8  ") + getString(R.string.advanced_options));
+        });
+        content.addView(advancedButton);
+        Switch softwareSwitch = addOption(advancedContent, R.string.software_rendering,
+                R.string.software_rendering_help, preferences.getBoolean(PREF_SOFTWARE_RENDERING, false));
+        Switch screenSwitch = addOption(advancedContent, R.string.keep_screen_on,
+                R.string.keep_screen_on_help, preferences.getBoolean(PREF_KEEP_SCREEN_ON, true));
+        content.addView(advancedContent);
+
         Button aboutButton = new Button(this);
         aboutButton.setText("\u24D8  " + getString(R.string.about));
         aboutButton.setAllCaps(false);
         content.addView(aboutButton);
 
+        ScrollView settingsScroll = new ScrollView(this);
+        settingsScroll.setFillViewport(true);
+        settingsScroll.addView(content);
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.settings)
-                .setView(content)
+                .setView(settingsScroll)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.apply, null)
                 .create();
@@ -335,6 +457,14 @@ public class MainActivity extends Activity {
             firstSiteIndex = newFirst;
             secondSiteIndex = newSecond;
             splitPercent = newSplit;
+            boolean softwareRendering = softwareSwitch.isChecked();
+            boolean keepScreenOn = screenSwitch.isChecked();
+            preferences.edit().putBoolean(PREF_SOFTWARE_RENDERING, softwareRendering)
+                    .putBoolean(PREF_KEEP_SCREEN_ON, keepScreenOn).apply();
+            int layerType = softwareRendering ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE;
+            firstWebView.setLayerType(layerType, null);
+            secondWebView.setLayerType(layerType, null);
+            updateScreenAwake(keepScreenOn);
             savePreferences();
             applyLayout();
 
@@ -356,6 +486,33 @@ public class MainActivity extends Activity {
 
         dialog.setOnDismissListener(ignored -> hideSystemBars());
         dialog.show();
+    }
+
+    private Switch addOption(LinearLayout parent, int label, int help, boolean checked) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        Switch toggle = new Switch(this);
+        toggle.setText(label);
+        toggle.setChecked(checked);
+        row.addView(toggle, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button helpButton = new Button(this);
+        helpButton.setText("\u24d8");
+        helpButton.setAllCaps(false);
+        helpButton.setPadding(0, 0, 0, 0);
+        helpButton.setContentDescription(getString(R.string.option_help, getString(label)));
+        helpButton.setOnClickListener(view -> new AlertDialog.Builder(this)
+                .setTitle(label).setMessage(help).setPositiveButton(android.R.string.ok, null).show());
+        row.addView(helpButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        parent.addView(row);
+        return toggle;
+    }
+
+    private void updateScreenAwake(boolean keepOn) {
+        if (keepOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
     }
 
     private void showAboutDialog() {
@@ -844,12 +1001,16 @@ public class MainActivity extends Activity {
 
         if (secondSiteIndex < 0) {
             secondWebView.setVisibility(View.GONE);
+            bottomControls.setVisibility(View.GONE);
+            panelDivider.setVisibility(View.GONE);
             firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.MATCH_PARENT
             ));
         } else {
             secondWebView.setVisibility(View.VISIBLE);
+            bottomControls.setVisibility(View.VISIBLE);
+            panelDivider.setVisibility(View.VISIBLE);
             if (landscape) {
                 firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.MATCH_PARENT, splitPercent
@@ -868,8 +1029,31 @@ public class MainActivity extends Activity {
         }
 
         root.post(() -> {
-            float maximum = Math.max(0, root.getWidth() - floatingControls.getWidth());
-            floatingControls.setX(Math.max(0, Math.min(maximum, floatingControls.getX())));
+            float topCenter = (firstWebView.getWidth() - floatingControls.getWidth()) / 2f;
+            floatingControls.setX(Math.max(0, topCenter));
+            if (secondSiteIndex >= 0 && !isLandscape()) {
+                bottomControls.setX(Math.max(0, (root.getWidth() - bottomControls.getWidth()) / 2f));
+                bottomControls.setY(firstWebView.getHeight());
+                panelDivider.setX(0);
+                panelDivider.setY(firstWebView.getHeight() - dp(1));
+                panelDivider.getLayoutParams().width = root.getWidth();
+                panelDivider.getLayoutParams().height = dp(2);
+            } else if (isLandscape() && secondSiteIndex >= 0) {
+                float firstWidth = firstWebView.getWidth();
+                float secondWidth = secondWebView.getWidth();
+                floatingControls.setX(Math.max(0, (firstWidth - floatingControls.getWidth()) / 2f));
+                bottomControls.setX(firstWidth + Math.max(0, (secondWidth - bottomControls.getWidth()) / 2f));
+                bottomControls.setY(0);
+                panelDivider.setX(firstWebView.getWidth() - dp(1));
+                panelDivider.setY(0);
+                panelDivider.getLayoutParams().width = dp(2);
+                panelDivider.getLayoutParams().height = root.getHeight();
+            } else {
+                bottomControls.setX((root.getWidth() - bottomControls.getWidth()) / 2f);
+                bottomControls.setY(root.getHeight());
+                panelDivider.setVisibility(View.GONE);
+            }
+            panelDivider.requestLayout();
         });
     }
 
