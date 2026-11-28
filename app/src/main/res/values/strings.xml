@@ -56,4 +56,6 @@
     <string name="choose_top_url">Top panel URL</string>
     <string name="choose_bottom_url">Bottom panel URL</string>
     <string name="resize_panels">Drag to resize panels</string>
+    <string name="show_bottom_panel">Show bottom panel</string>
+    <string name="close_bottom_panel">Close bottom panel</string>
 </resources>

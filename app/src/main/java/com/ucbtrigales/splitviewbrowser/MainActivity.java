@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "split_view_browser";
     private static final String PREF_FIRST_SITE = "first_site";
     private static final String PREF_SECOND_SITE = "second_site";
+    private static final String PREF_LAST_SECOND_SITE = "last_second_site";
     private static final String PREF_SPLIT = "split";
     private static final String PREF_SOFTWARE_RENDERING = "software_rendering";
     private static final String PREF_KEEP_SCREEN_ON = "keep_screen_on";
@@ -90,6 +91,8 @@ public class MainActivity extends Activity {
     private Button secondUrlButton;
     private Button firstReloadButton;
     private Button secondReloadButton;
+    private Button showSecondButton;
+    private Button closeSecondButton;
     private View panelDivider;
     private TextView firstPercentTip;
     private TextView secondPercentTip;
@@ -105,6 +108,7 @@ public class MainActivity extends Activity {
     private final ArrayList<String> siteUrls = new ArrayList<>();
     private int firstSiteIndex;
     private int secondSiteIndex;
+    private int lastSecondSiteIndex;
     private int splitPercent;
 
     @Override
@@ -116,6 +120,8 @@ public class MainActivity extends Activity {
         loadSites(preferences);
         firstSiteIndex = clampIndex(preferences.getInt(PREF_FIRST_SITE, 0));
         secondSiteIndex = clampSecondIndex(preferences.getInt(PREF_SECOND_SITE, Math.min(1, siteUrls.size() - 1)));
+        lastSecondSiteIndex = clampIndex(preferences.getInt(PREF_LAST_SECOND_SITE,
+                secondSiteIndex >= 0 ? secondSiteIndex : Math.min(1, siteUrls.size() - 1)));
         splitPercent = clampSplit(preferences.getInt(PREF_SPLIT, DEFAULT_SPLIT));
 
         createInterface();
@@ -143,13 +149,7 @@ public class MainActivity extends Activity {
         browserContainer.addView(firstWebView);
         browserContainer.addView(secondWebView);
 
-        settingsButton = new Button(this);
-        settingsButton.setText("\u2699");
-        settingsButton.setTextColor(Color.WHITE);
-        settingsButton.setTextSize(20);
-        settingsButton.setContentDescription(getString(R.string.settings));
-        settingsButton.setAllCaps(false);
-        settingsButton.setPadding(dp(14), 0, dp(14), 0);
+        settingsButton = createIconButton(R.drawable.ic_settings, R.string.settings);
 
         GradientDrawable buttonBackground = createControlBackground();
         topControls = new LinearLayout(this);
@@ -159,15 +159,16 @@ public class MainActivity extends Activity {
 
         firstUrlButton = createUrlButton(true);
         topControls.addView(firstUrlButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        settingsButton.setBackgroundColor(Color.TRANSPARENT);
         settingsButton.setOnClickListener(view -> showSettingsDialog());
         // Add settings after reload so the top control order is URL, reload, settings.
 
         firstReloadButton = createReloadButton(firstWebView);
         topControls.addView(firstReloadButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        showSecondButton = createPanelToggleButton(R.drawable.ic_add, R.string.show_bottom_panel, () -> showSecondPanel());
+        topControls.addView(showSecondButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         topControls.addView(settingsButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(dp(160), dp(48));
+        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(dp(192), dp(48));
         buttonParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         root.addView(floatingControls, buttonParams);
         bottomControls = new LinearLayout(this);
@@ -175,9 +176,13 @@ public class MainActivity extends Activity {
         bottomControls.setBackground(createControlBackground());
         secondUrlButton = createUrlButton(false);
         secondReloadButton = createReloadButton(secondWebView);
+        closeSecondButton = createPanelToggleButton(R.drawable.ic_close, R.string.close_bottom_panel, () -> closeSecondPanel());
         bottomControls.addView(secondUrlButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottomControls.addView(secondReloadButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(dp(96), dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        bottomControls.addView(closeSecondButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(dp(144), dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        // Align the three shared actions with the first three columns above while keeping this bar compact.
+        bottomParams.leftMargin = -dp(24);
         root.addView(bottomControls, bottomParams);
         firstPercentTip = createPercentTip();
         secondPercentTip = createPercentTip();
@@ -216,6 +221,8 @@ public class MainActivity extends Activity {
         root.addView(panelDivider);
         configureDraggableButton(settingsButton, topControls);
         configureDraggableButton(firstReloadButton, topControls);
+        configureDraggableButton(showSecondButton, topControls);
+        configureDraggableButton(closeSecondButton, bottomControls);
         configureDraggableButton(secondUrlButton, bottomControls);
         configureDraggableButton(secondReloadButton, bottomControls);
         root.bringChildToFront(panelDivider);
@@ -283,10 +290,15 @@ public class MainActivity extends Activity {
     }
 
     private Button createUrlButton(boolean firstPanel) {
+        Button button = createIconButton(R.drawable.ic_globe, R.string.choose_url);
+        button.setOnClickListener(view -> showPanelUrlDialog(firstPanel));
+        return button;
+    }
+
+    private Button createIconButton(int iconResource, int description) {
         Button button = new Button(this);
-        button.setBackground(createIconBackground(R.drawable.ic_globe));
+        button.setBackground(createIconBackground(iconResource));
         button.setText("");
-        button.setTextColor(Color.WHITE);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
         button.setMinHeight(0);
@@ -294,8 +306,7 @@ public class MainActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setAllCaps(false);
         button.setPadding(0, 0, 0, 0);
-        button.setContentDescription(getString(R.string.choose_url));
-        button.setOnClickListener(view -> showPanelUrlDialog(firstPanel));
+        button.setContentDescription(getString(description));
         return button;
     }
 
@@ -311,16 +322,37 @@ public class MainActivity extends Activity {
     }
 
     private Button createReloadButton(WebView target) {
-        Button button = new Button(this);
-        button.setText("\u21BB");
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(24);
-        button.setAllCaps(false);
-        button.setPadding(0, 0, 0, 0);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setContentDescription(getString(R.string.reload_pages));
+        Button button = createIconButton(R.drawable.ic_refresh, R.string.reload_pages);
         button.setOnClickListener(view -> target.reload());
         return button;
+    }
+
+    private Button createPanelToggleButton(int iconResource, int description, Runnable action) {
+        Button button = createIconButton(iconResource, description);
+        button.setOnClickListener(view -> action.run());
+        return button;
+    }
+
+    private void showSecondPanel() {
+        if (secondSiteIndex >= 0) return;
+        secondSiteIndex = clampIndex(lastSecondSiteIndex);
+        savePreferences();
+        loadSite(secondWebView, secondSiteIndex);
+        applyLayout();
+    }
+
+    private void closeSecondPanel() {
+        if (secondSiteIndex < 0) return;
+        lastSecondSiteIndex = secondSiteIndex;
+        secondSiteIndex = -1;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putInt(PREF_LAST_SECOND_SITE, lastSecondSiteIndex).apply();
+        secondWebView.stopLoading();
+        secondWebView.loadUrl("about:blank");
+        firstSiteIndex = clampIndex(firstSiteIndex);
+        if (lastActiveWebView == secondWebView) lastActiveWebView = firstWebView;
+        savePreferences();
+        applyLayout();
     }
 
     private void showPanelUrlDialog(boolean firstPanel) {
@@ -504,6 +536,7 @@ public class MainActivity extends Activity {
             boolean secondChanged = newSecond != secondSiteIndex;
 
             firstSiteIndex = newFirst;
+            if (newSecond >= 0) lastSecondSiteIndex = newSecond;
             secondSiteIndex = newSecond;
             boolean softwareRendering = softwareSwitch.isChecked();
             boolean keepScreenOn = screenSwitch.isChecked();
@@ -1050,6 +1083,9 @@ public class MainActivity extends Activity {
         if (secondSiteIndex < 0) {
             secondWebView.setVisibility(View.GONE);
             bottomControls.setVisibility(View.GONE);
+            showSecondButton.setVisibility(View.VISIBLE);
+            showSecondButton.setEnabled(true);
+            showSecondButton.setAlpha(1f);
             panelDivider.setVisibility(View.GONE);
             firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1058,6 +1094,9 @@ public class MainActivity extends Activity {
         } else {
             secondWebView.setVisibility(View.VISIBLE);
             bottomControls.setVisibility(View.VISIBLE);
+            showSecondButton.setVisibility(View.VISIBLE);
+            showSecondButton.setEnabled(false);
+            showSecondButton.setAlpha(0.45f);
             panelDivider.setVisibility(View.VISIBLE);
             if (landscape) {
                 firstWebView.setLayoutParams(new LinearLayout.LayoutParams(
