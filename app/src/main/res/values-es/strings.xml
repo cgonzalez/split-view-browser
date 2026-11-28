@@ -58,4 +58,6 @@
     <string name="resize_panels">Arrastra para cambiar el tamaño de los paneles</string>
     <string name="show_bottom_panel">Mostrar panel inferior</string>
     <string name="close_bottom_panel">Cerrar panel inferior</string>
+    <string name="enter_url">Escribe una URL</string>
+    <string name="saved_urls">URLs guardadas</string>
 </resources>

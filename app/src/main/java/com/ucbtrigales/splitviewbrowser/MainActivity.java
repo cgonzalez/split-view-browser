@@ -357,26 +357,64 @@ public class MainActivity extends Activity {
 
     private void showPanelUrlDialog(boolean firstPanel) {
         int selected = firstPanel ? firstSiteIndex : secondSiteIndex;
-        Spinner spinner = createSiteSpinner(selected, !firstPanel);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = dp(20);
+        content.setPadding(padding, dp(8), padding, 0);
+
+        EditText urlInput = new EditText(this);
+        urlInput.setSingleLine(true);
+        urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlInput.setHint(R.string.enter_url);
+        urlInput.setText(selected >= 0 ? siteUrls.get(selected) : "");
+        content.addView(urlInput);
+
+        TextView savedLabel = createLabel(R.string.saved_urls);
+        content.addView(savedLabel);
+        Spinner spinner = createSiteSpinner(selected, false);
+        content.addView(spinner);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position >= 0 && position < siteUrls.size()) urlInput.setText(siteUrls.get(position));
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+
         new AlertDialog.Builder(this)
                 .setTitle(firstPanel ? R.string.choose_top_url : R.string.choose_bottom_url)
-                .setView(spinner)
+                .setView(content)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.apply, (dialog, which) -> {
-                    int index = spinner.getSelectedItemPosition() - (firstPanel ? 0 : 1);
+                    String url = normalizeWebUrl(urlInput.getText().toString().trim());
+                    if (!isValidWebUrl(url)) {
+                        urlInput.setError(getString(R.string.invalid_url));
+                        return;
+                    }
+                    int index = siteUrls.indexOf(url);
+                    if (index < 0) {
+                        siteNames.add(Uri.parse(url).getHost());
+                        siteUrls.add(url);
+                        saveSites();
+                        index = siteUrls.size() - 1;
+                    }
                     if (firstPanel) {
-                        firstSiteIndex = clampIndex(index);
+                        firstSiteIndex = index;
                         savePreferences();
                         loadSite(firstWebView, firstSiteIndex);
                     } else {
-                        secondSiteIndex = index < 0 ? -1 : clampIndex(index);
+                        secondSiteIndex = index;
+                        lastSecondSiteIndex = index;
                         savePreferences();
-                        if (secondSiteIndex >= 0) loadSite(secondWebView, secondSiteIndex);
-                        else secondWebView.loadUrl("about:blank");
+                        loadSite(secondWebView, secondSiteIndex);
                         applyLayout();
                     }
                     hideSystemBars();
                 }).setOnDismissListener(dialog -> hideSystemBars()).show();
+    }
+
+    private String normalizeWebUrl(String value) {
+        if (!value.matches("(?i)^https?://.*")) return "https://" + value;
+        return value;
     }
 
     private WebView createWebView() {
@@ -464,20 +502,10 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsDialog() {
-        boolean landscape = isLandscape();
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         int padding = dp(20);
         content.setPadding(padding, dp(8), padding, 0);
-
-        TextView firstLabel = createLabel(landscape ? R.string.left_view : R.string.top_view);
-        Spinner firstSpinner = createSiteSpinner(firstSiteIndex, false);
-        TextView secondLabel = createLabel(landscape ? R.string.right_view : R.string.bottom_view);
-        Spinner secondSpinner = createSiteSpinner(secondSiteIndex, true);
-        content.addView(firstLabel);
-        content.addView(firstSpinner);
-        content.addView(secondLabel);
-        content.addView(secondSpinner);
 
         Button configureUrlsButton = new Button(this);
         configureUrlsButton.setText(R.string.configure_urls);
@@ -530,14 +558,6 @@ public class MainActivity extends Activity {
         });
 
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            int newFirst = firstSpinner.getSelectedItemPosition();
-            int newSecond = secondSpinner.getSelectedItemPosition() - 1;
-            boolean firstChanged = newFirst != firstSiteIndex;
-            boolean secondChanged = newSecond != secondSiteIndex;
-
-            firstSiteIndex = newFirst;
-            if (newSecond >= 0) lastSecondSiteIndex = newSecond;
-            secondSiteIndex = newSecond;
             boolean softwareRendering = softwareSwitch.isChecked();
             boolean keepScreenOn = screenSwitch.isChecked();
             preferences.edit().putBoolean(PREF_SOFTWARE_RENDERING, softwareRendering)
@@ -547,20 +567,6 @@ public class MainActivity extends Activity {
             secondWebView.setLayerType(layerType, null);
             updateScreenAwake(keepScreenOn);
             savePreferences();
-            applyLayout();
-
-            if (firstChanged) {
-                loadSite(firstWebView, firstSiteIndex);
-            }
-            if (secondChanged && secondSiteIndex >= 0) {
-                loadSite(secondWebView, secondSiteIndex);
-            } else if (secondChanged) {
-                secondWebView.stopLoading();
-                secondWebView.loadUrl("about:blank");
-                if (lastActiveWebView == secondWebView) {
-                    lastActiveWebView = firstWebView;
-                }
-            }
             dialog.dismiss();
             hideSystemBars();
         }));
