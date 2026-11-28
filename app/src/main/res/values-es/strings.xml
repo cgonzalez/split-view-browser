@@ -55,4 +55,5 @@
     <string name="choose_url">Elegir URL</string>
     <string name="choose_top_url">URL del panel superior</string>
     <string name="choose_bottom_url">URL del panel inferior</string>
+    <string name="resize_panels">Arrastra para cambiar el tamaño de los paneles</string>
 </resources>

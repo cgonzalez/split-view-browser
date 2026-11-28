@@ -91,6 +91,13 @@ public class MainActivity extends Activity {
     private Button firstReloadButton;
     private Button secondReloadButton;
     private View panelDivider;
+    private TextView firstPercentTip;
+    private TextView secondPercentTip;
+    private final android.os.Handler uiHandler = new android.os.Handler();
+    private final Runnable hidePercentTips = () -> {
+        if (firstPercentTip != null) firstPercentTip.setVisibility(View.GONE);
+        if (secondPercentTip != null) secondPercentTip.setVisibility(View.GONE);
+    };
     private LinearLayout bottomControls;
     private LinearLayout topControls;
     private WebView lastActiveWebView;
@@ -172,8 +179,40 @@ public class MainActivity extends Activity {
         bottomControls.addView(secondReloadButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(dp(96), dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         root.addView(bottomControls, bottomParams);
+        firstPercentTip = createPercentTip();
+        secondPercentTip = createPercentTip();
+        root.addView(firstPercentTip, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(secondPercentTip, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         panelDivider = new View(this);
-        panelDivider.setBackgroundColor(0xFF78909C);
+        panelDivider.setBackground(createDividerBackground());
+        panelDivider.setContentDescription(getString(R.string.resize_panels));
+        panelDivider.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (secondSiteIndex < 0) return false;
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    uiHandler.removeCallbacks(hidePercentTips);
+                    uiHandler.postDelayed(hidePercentTips, 900);
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_DOWN) {
+                    float extent = isLandscape() ? root.getWidth() : root.getHeight();
+                    float position = isLandscape() ? event.getRawX() : event.getRawY();
+                    int next = clampSplit(Math.round(position * 100f / Math.max(1f, extent)));
+                    if (next != splitPercent) {
+                        splitPercent = next;
+                        savePreferences();
+                        applyLayout();
+                    }
+                    showPercentTips();
+                    return true;
+                }
+                return event.getActionMasked() == MotionEvent.ACTION_UP
+                        || event.getActionMasked() == MotionEvent.ACTION_CANCEL;
+            }
+        });
         root.addView(panelDivider);
         configureDraggableButton(settingsButton, topControls);
         configureDraggableButton(firstReloadButton, topControls);
@@ -182,6 +221,8 @@ public class MainActivity extends Activity {
         root.bringChildToFront(panelDivider);
         root.bringChildToFront(floatingControls);
         root.bringChildToFront(bottomControls);
+        root.bringChildToFront(firstPercentTip);
+        root.bringChildToFront(secondPercentTip);
 
         setContentView(root);
     }
@@ -191,6 +232,54 @@ public class MainActivity extends Activity {
         background.setColor(0x99000000);
         background.setCornerRadius(dp(12));
         return background;
+    }
+
+    private GradientDrawable createDividerBackground() {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xFF78909C);
+        background.setCornerRadius(dp(4));
+        return background;
+    }
+
+    private TextView createPercentTip() {
+        TextView tip = new TextView(this);
+        tip.setTextColor(Color.WHITE);
+        tip.setTextSize(15);
+        tip.setGravity(Gravity.CENTER);
+        tip.setPadding(dp(9), dp(4), dp(9), dp(4));
+        GradientDrawable chip = new GradientDrawable();
+        chip.setColor(0xE6000000);
+        chip.setCornerRadius(dp(8));
+        chip.setStroke(dp(1), 0xFFCFD8DC);
+        tip.setBackground(chip);
+        tip.setElevation(dp(8));
+        tip.setVisibility(View.GONE);
+        return tip;
+    }
+
+    private void showPercentTips() {
+        uiHandler.removeCallbacks(hidePercentTips);
+        firstPercentTip.setText(splitPercent + "%");
+        secondPercentTip.setText((100 - splitPercent) + "%");
+        firstPercentTip.setVisibility(View.VISIBLE);
+        secondPercentTip.setVisibility(View.VISIBLE);
+        root.bringChildToFront(firstPercentTip);
+        root.bringChildToFront(secondPercentTip);
+        float firstCenterX = isLandscape() ? firstWebView.getWidth() / 2f : root.getWidth() / 2f;
+        float secondCenterX = isLandscape() ? firstWebView.getWidth() + secondWebView.getWidth() / 2f : root.getWidth() / 2f;
+        float firstCenterY = isLandscape() ? root.getHeight() / 2f : firstWebView.getHeight() / 2f;
+        float secondCenterY = isLandscape() ? root.getHeight() / 2f : firstWebView.getHeight() + secondWebView.getHeight() / 2f;
+        firstPercentTip.setX(firstCenterX - firstPercentTip.getWidth() / 2f);
+        firstPercentTip.setY(firstCenterY - firstPercentTip.getHeight() / 2f);
+        secondPercentTip.setX(secondCenterX - secondPercentTip.getWidth() / 2f);
+        secondPercentTip.setY(secondCenterY - secondPercentTip.getHeight() / 2f);
+        root.post(() -> {
+            if (firstPercentTip.getVisibility() != View.VISIBLE) return;
+            firstPercentTip.setX(firstCenterX - firstPercentTip.getWidth() / 2f);
+            firstPercentTip.setY(firstCenterY - firstPercentTip.getHeight() / 2f);
+            secondPercentTip.setX(secondCenterX - secondPercentTip.getWidth() / 2f);
+            secondPercentTip.setY(secondCenterY - secondPercentTip.getHeight() / 2f);
+        });
     }
 
     private Button createUrlButton(boolean firstPanel) {
@@ -353,41 +442,6 @@ public class MainActivity extends Activity {
         Spinner firstSpinner = createSiteSpinner(firstSiteIndex, false);
         TextView secondLabel = createLabel(landscape ? R.string.right_view : R.string.bottom_view);
         Spinner secondSpinner = createSiteSpinner(secondSiteIndex, true);
-        TextView splitLabel = createLabel(R.string.split);
-        TextView percentages = new TextView(this);
-        percentages.setTextSize(16);
-        SeekBar splitBar = new SeekBar(this);
-        splitBar.setMax(MAX_SPLIT - MIN_SPLIT);
-        splitBar.setProgress(splitPercent - MIN_SPLIT);
-
-        updatePercentages(percentages, splitPercent);
-        splitBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                updatePercentages(percentages, progress + MIN_SPLIT);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
-
-        secondSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                boolean singleView = position == 0;
-                int visibility = singleView ? View.GONE : View.VISIBLE;
-                splitLabel.setVisibility(visibility);
-                splitBar.setVisibility(visibility);
-                percentages.setVisibility(visibility);
-                updatePercentages(percentages, singleView ? 100 : splitBar.getProgress() + MIN_SPLIT);
-            }
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {}
-        });
-
         content.addView(firstLabel);
         content.addView(firstSpinner);
         content.addView(secondLabel);
@@ -398,10 +452,6 @@ public class MainActivity extends Activity {
         configureUrlsButton.setAllCaps(false);
         // The listener is attached after the parent dialog is created.
         content.addView(configureUrlsButton);
-
-        content.addView(splitLabel);
-        content.addView(splitBar);
-        content.addView(percentages);
 
         SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
         LinearLayout advancedContent = new LinearLayout(this);
@@ -450,13 +500,11 @@ public class MainActivity extends Activity {
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             int newFirst = firstSpinner.getSelectedItemPosition();
             int newSecond = secondSpinner.getSelectedItemPosition() - 1;
-            int newSplit = splitBar.getProgress() + MIN_SPLIT;
             boolean firstChanged = newFirst != firstSiteIndex;
             boolean secondChanged = newSecond != secondSiteIndex;
 
             firstSiteIndex = newFirst;
             secondSiteIndex = newSecond;
-            splitPercent = newSplit;
             boolean softwareRendering = softwareSwitch.isChecked();
             boolean keepScreenOn = screenSwitch.isChecked();
             preferences.edit().putBoolean(PREF_SOFTWARE_RENDERING, softwareRendering)
@@ -1033,20 +1081,20 @@ public class MainActivity extends Activity {
             floatingControls.setX(Math.max(0, topCenter));
             if (secondSiteIndex >= 0 && !isLandscape()) {
                 bottomControls.setX(Math.max(0, (root.getWidth() - bottomControls.getWidth()) / 2f));
-                bottomControls.setY(firstWebView.getHeight());
+                bottomControls.setY(firstWebView.getHeight() + dp(4));
                 panelDivider.setX(0);
-                panelDivider.setY(firstWebView.getHeight() - dp(1));
+                panelDivider.setY(firstWebView.getHeight() - dp(4));
                 panelDivider.getLayoutParams().width = root.getWidth();
-                panelDivider.getLayoutParams().height = dp(2);
+                panelDivider.getLayoutParams().height = dp(8);
             } else if (isLandscape() && secondSiteIndex >= 0) {
                 float firstWidth = firstWebView.getWidth();
                 float secondWidth = secondWebView.getWidth();
                 floatingControls.setX(Math.max(0, (firstWidth - floatingControls.getWidth()) / 2f));
-                bottomControls.setX(firstWidth + Math.max(0, (secondWidth - bottomControls.getWidth()) / 2f));
+                bottomControls.setX(firstWidth + dp(4) + Math.max(0, (secondWidth - bottomControls.getWidth() - dp(4)) / 2f));
                 bottomControls.setY(0);
-                panelDivider.setX(firstWebView.getWidth() - dp(1));
+                panelDivider.setX(firstWebView.getWidth() - dp(4));
                 panelDivider.setY(0);
-                panelDivider.getLayoutParams().width = dp(2);
+                panelDivider.getLayoutParams().width = dp(8);
                 panelDivider.getLayoutParams().height = root.getHeight();
             } else {
                 bottomControls.setX((root.getWidth() - bottomControls.getWidth()) / 2f);
