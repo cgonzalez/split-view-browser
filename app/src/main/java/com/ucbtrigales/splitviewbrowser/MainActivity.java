@@ -908,6 +908,9 @@ public class MainActivity extends Activity {
         nameField.setSingleLine(true);
         nameField.setTextSize(15);
         nameField.setPadding(dp(4), 0, dp(4), 0);
+        nameField.setFocusable(true);
+        nameField.setFocusableInTouchMode(true);
+        nameField.setShowSoftInputOnFocus(true);
         fields.addView(nameField, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
 
@@ -918,6 +921,9 @@ public class MainActivity extends Activity {
         urlField.setTextSize(13);
         urlField.setPadding(dp(4), 0, dp(4), 0);
         urlField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlField.setFocusable(true);
+        urlField.setFocusableInTouchMode(true);
+        urlField.setShowSoftInputOnFocus(true);
         fields.addView(urlField, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
         row.addView(fields, new LinearLayout.LayoutParams(0, dp(76), 1));
@@ -1024,6 +1030,9 @@ public class MainActivity extends Activity {
         nameField.setSingleLine(true);
         nameField.setTextSize(13);
         nameField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        nameField.setFocusable(true);
+        nameField.setFocusableInTouchMode(true);
+        nameField.setShowSoftInputOnFocus(true);
         row.addView(nameField, new LinearLayout.LayoutParams(0, dp(42), 1));
 
         EditText valueField = new EditText(this);
@@ -1032,6 +1041,9 @@ public class MainActivity extends Activity {
         valueField.setSingleLine(true);
         valueField.setTextSize(13);
         valueField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        valueField.setFocusable(true);
+        valueField.setFocusableInTouchMode(true);
+        valueField.setShowSoftInputOnFocus(true);
         row.addView(valueField, new LinearLayout.LayoutParams(0, dp(42), 1));
 
         Button deleteButton = createActionButton("\u2715", 0xFFD32F2F);
