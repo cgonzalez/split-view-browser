@@ -381,7 +381,9 @@ public class MainActivity extends Activity {
         });
 
         new AlertDialog.Builder(this)
-                .setTitle(firstPanel ? R.string.choose_top_url : R.string.choose_bottom_url)
+                .setTitle(isLandscape()
+                        ? (firstPanel ? R.string.choose_left_url : R.string.choose_right_url)
+                        : (firstPanel ? R.string.choose_top_url : R.string.choose_bottom_url))
                 .setView(content)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.apply, (dialog, which) -> {
