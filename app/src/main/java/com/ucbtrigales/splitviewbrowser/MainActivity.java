@@ -58,6 +58,9 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "split_view_browser";
@@ -69,6 +72,7 @@ public class MainActivity extends Activity {
     private static final String PREF_KEEP_SCREEN_ON = "keep_screen_on";
     private static final String PREF_URL_PREFIX = "site_url_";
     private static final String PREF_NAME_PREFIX = "site_name_";
+    private static final String PREF_HEADERS_PREFIX = "site_headers_";
     private static final String PREF_SITE_COUNT = "site_count";
     private static final int DEFAULT_SPLIT = 60;
     private static final int MIN_SPLIT = 25;
@@ -106,7 +110,11 @@ public class MainActivity extends Activity {
     private WebView lastActiveWebView;
     private final ArrayList<String> siteNames = new ArrayList<>();
     private final ArrayList<String> siteUrls = new ArrayList<>();
+    // One entry per site, aligned with siteNames/siteUrls: ordered header name -> value.
+    private final ArrayList<LinkedHashMap<String, String>> siteHeaders = new ArrayList<>();
     private int firstSiteIndex;
+    private int firstAccessRetries;
+    private int secondAccessRetries;
     private int secondSiteIndex;
     private int lastSecondSiteIndex;
     private int splitPercent;
@@ -396,6 +404,7 @@ public class MainActivity extends Activity {
                     if (index < 0) {
                         siteNames.add(Uri.parse(url).getHost());
                         siteUrls.add(url);
+                        siteHeaders.add(new LinkedHashMap<>());
                         saveSites();
                         index = siteUrls.size() - 1;
                     }
@@ -419,10 +428,49 @@ public class MainActivity extends Activity {
         return value;
     }
 
+    // Access (strict mode off) answers a request whose service token session expired with a
+    // redirect to the team login page, which offers no identity provider for Service Auth
+    // policies. Reload the original URL with the site headers instead, once, to avoid a loop.
+    private void handleAccessLogin(WebView view) {
+        boolean first = view == firstWebView;
+        int siteIndex = first ? firstSiteIndex : secondSiteIndex;
+        if (siteIndex < 0 || siteIndex >= siteHeaders.size() || siteHeaders.get(siteIndex).isEmpty()) {
+            return;
+        }
+        if (first ? firstAccessRetries >= 1 : secondAccessRetries >= 1) return;
+        if (first) {
+            firstAccessRetries++;
+        } else {
+            secondAccessRetries++;
+        }
+        loadSite(view, siteIndex);
+    }
+
+    private boolean isAccessLoginUrl(String url) {
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost();
+        if (host == null) return false;
+        boolean teamDomain = host.equals("cloudflareaccess.com")
+                || host.endsWith(".cloudflareaccess.com");
+        return teamDomain || uri.getPath().startsWith("/cdn-cgi/access/login/");
+    }
+
     private WebView createWebView() {
         WebView webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (isAccessLoginUrl(url)) {
+                    handleAccessLogin(view);
+                } else if (view == firstWebView) {
+                    firstAccessRetries = 0;
+                } else {
+                    secondAccessRetries = 0;
+                }
+                super.onPageStarted(view, url, favicon);
+            }
+        });
         webView.setLayerType(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_SOFTWARE_RENDERING, false)
                 ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
@@ -649,12 +697,14 @@ public class MainActivity extends Activity {
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         for (int index = 0; index < siteUrls.size(); index++) {
-            addUrlEditorRow(rows, siteNames.get(index), siteUrls.get(index));
+            addUrlEditorRow(rows, siteNames.get(index), siteUrls.get(index),
+                    index < siteHeaders.size() ? siteHeaders.get(index) : new LinkedHashMap<String, String>());
         }
         content.addView(rows);
 
         Button addButton = createActionButton("\uFF0B  " + getString(R.string.add_url), 0xFF00897B);
-        addButton.setOnClickListener(view -> addUrlEditorRow(rows, "", ""));
+        addButton.setOnClickListener(view ->
+                addUrlEditorRow(rows, "", "", new LinkedHashMap<String, String>()));
         LinearLayout.LayoutParams fullWidth = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
         fullWidth.setMargins(0, dp(10), 0, dp(8));
@@ -683,8 +733,8 @@ public class MainActivity extends Activity {
         Button scanButton = createActionButton("\u25A3  " + getString(R.string.scan_qr), 0xFF7B2CBF);
         Button exportButton = createActionButton("\u21E9  " + getString(R.string.export_json), 0xFF1565C0);
         Button qrButton = createActionButton("\u25A6  " + getString(R.string.show_qr), 0xFF7B2CBF);
-        exportButton.setOnClickListener(view -> createJsonFile());
-        qrButton.setOnClickListener(view -> showQrCode());
+        exportButton.setOnClickListener(view -> confirmSensitiveExport(this::createJsonFile));
+        qrButton.setOnClickListener(view -> confirmSensitiveExport(this::showQrCode));
 
         LinearLayout managementGrid = new LinearLayout(this);
         managementGrid.setOrientation(LinearLayout.VERTICAL);
@@ -715,8 +765,10 @@ public class MainActivity extends Activity {
             urlDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 ArrayList<String> newNames = new ArrayList<>();
                 ArrayList<String> newUrls = new ArrayList<>();
+                ArrayList<LinkedHashMap<String, String>> newHeaders = new ArrayList<>();
                 for (int index = 0; index < rows.getChildCount(); index++) {
-                    LinearLayout row = (LinearLayout) rows.getChildAt(index);
+                    LinearLayout item = (LinearLayout) rows.getChildAt(index);
+                    LinearLayout row = (LinearLayout) item.getChildAt(0);
                     LinearLayout fieldColumn = (LinearLayout) row.getChildAt(0);
                     EditText nameField = (EditText) fieldColumn.getChildAt(0);
                     EditText urlField = (EditText) fieldColumn.getChildAt(1);
@@ -732,14 +784,40 @@ public class MainActivity extends Activity {
                         urlField.requestFocus();
                         return;
                     }
+
+                    LinkedHashMap<String, String> headerMap = new LinkedHashMap<>();
+                    LinearLayout headersSection = (LinearLayout) item.getChildAt(2);
+                    LinearLayout headersList = (LinearLayout) headersSection.getChildAt(0);
+                    for (int headerIndex = 0; headerIndex < headersList.getChildCount(); headerIndex++) {
+                        LinearLayout headerRow = (LinearLayout) headersList.getChildAt(headerIndex);
+                        EditText headerNameField = (EditText) headerRow.getChildAt(0);
+                        EditText headerValueField = (EditText) headerRow.getChildAt(1);
+                        String headerName = headerNameField.getText().toString().trim();
+                        String headerValue = headerValueField.getText().toString().trim();
+                        if (headerName.isEmpty()) {
+                            if (headerValue.isEmpty()) continue;
+                            headerNameField.setError(getString(R.string.header_name_required));
+                            headerNameField.requestFocus();
+                            return;
+                        }
+                        if (!headerName.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) {
+                            headerNameField.setError(getString(R.string.invalid_header_name));
+                            headerNameField.requestFocus();
+                            return;
+                        }
+                        headerMap.put(headerName, headerValue);
+                    }
                     newNames.add(name);
                     newUrls.add(url);
+                    newHeaders.add(headerMap);
                 }
 
                 siteNames.clear();
                 siteNames.addAll(newNames);
                 siteUrls.clear();
                 siteUrls.addAll(newUrls);
+                siteHeaders.clear();
+                siteHeaders.addAll(newHeaders);
                 firstSiteIndex = clampIndex(firstSiteIndex);
                 secondSiteIndex = clampSecondIndex(secondSiteIndex);
                 saveSites();
@@ -756,6 +834,28 @@ public class MainActivity extends Activity {
 
         urlDialog.setOnDismissListener(ignored -> hideSystemBars());
         urlDialog.show();
+    }
+
+    // Header values commonly hold credentials (service tokens, API keys); confirm before the
+    // list leaves the device via a JSON file or a QR code.
+    private void confirmSensitiveExport(Runnable action) {
+        if (!hasCustomHeaders()) {
+            action.run();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.headers_export_title)
+                .setMessage(R.string.headers_export_warning)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.continue_label, (dialog, which) -> action.run())
+                .show();
+    }
+
+    private boolean hasCustomHeaders() {
+        for (Map<String, String> headers : siteHeaders) {
+            if (headers != null && !headers.isEmpty()) return true;
+        }
+        return false;
     }
 
     private Button createActionButton(String text, int color) {
@@ -786,7 +886,10 @@ public class MainActivity extends Activity {
         grid.addView(row);
     }
 
-    private void addUrlEditorRow(LinearLayout rows, String name, String url) {
+    private void addUrlEditorRow(LinearLayout rows, String name, String url, Map<String, String> headers) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -823,7 +926,7 @@ public class MainActivity extends Activity {
         deleteButton.setContentDescription(getString(R.string.delete_url));
         deleteButton.setOnClickListener(view -> {
             if (rows.getChildCount() > 1) {
-                rows.removeView(row);
+                rows.removeView(item);
             } else {
                 urlField.setError(getString(R.string.one_url_required));
             }
@@ -831,10 +934,117 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(dp(48), dp(48));
         deleteParams.setMargins(dp(8), 0, 0, 0);
         row.addView(deleteButton, deleteParams);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(88));
-        rowParams.setMargins(0, 0, 0, dp(6));
-        rows.addView(row, rowParams);
+        item.addView(row, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(88)));
+
+        LinearLayout headersList = new LinearLayout(this);
+        headersList.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout headersSection = new LinearLayout(this);
+        headersSection.setOrientation(LinearLayout.VERTICAL);
+        headersSection.setVisibility(View.GONE);
+        headersSection.setPadding(dp(10), 0, dp(4), dp(4));
+        headersSection.addView(headersList, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Button headersToggle = new Button(this);
+        headersToggle.setAllCaps(false);
+        headersToggle.setTextSize(13);
+        headersToggle.setTextColor(0xFF00897B);
+        headersToggle.setBackground(null);
+        headersToggle.setPadding(dp(4), 0, 0, 0);
+        headersToggle.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        headersToggle.setOnClickListener(view -> {
+            boolean expand = headersSection.getVisibility() != View.VISIBLE;
+            headersSection.setVisibility(expand ? View.VISIBLE : View.GONE);
+            updateHeadersToggle(headersToggle, headersSection, headersList.getChildCount());
+        });
+
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            addHeaderRow(headersList, headersToggle, headersSection, header.getKey(), header.getValue());
+        }
+        updateHeadersToggle(headersToggle, headersSection, headersList.getChildCount());
+
+        LinearLayout headersToggleRow = new LinearLayout(this);
+        headersToggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        headersToggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        headersToggleRow.addView(headersToggle, new LinearLayout.LayoutParams(0, dp(40), 1));
+
+        Button headersHelp = new Button(this);
+        headersHelp.setText("\u24d8");
+        headersHelp.setAllCaps(false);
+        headersHelp.setPadding(0, 0, 0, 0);
+        headersHelp.setContentDescription(getString(R.string.option_help, getString(R.string.headers)));
+        headersHelp.setOnClickListener(view -> new AlertDialog.Builder(this)
+                .setTitle(R.string.headers)
+                .setMessage(R.string.headers_help)
+                .setPositiveButton(android.R.string.ok, null)
+                .show());
+        headersToggleRow.addView(headersHelp, new LinearLayout.LayoutParams(dp(48), dp(40)));
+        item.addView(headersToggleRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
+
+        Button addHeaderButton = createActionButton("\uFF0B  " + getString(R.string.add_header), 0xFF00897B);
+        addHeaderButton.setOnClickListener(view ->
+                addHeaderRow(headersList, headersToggle, headersSection, "", ""));
+        headersSection.addView(addHeaderButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+
+        Button presetButton = createActionButton(getString(R.string.cloudflare_access_preset), 0xFF1565C0);
+        presetButton.setOnClickListener(view -> {
+            addHeaderRow(headersList, headersToggle, headersSection, "CF-Access-Client-Id", "");
+            addHeaderRow(headersList, headersToggle, headersSection, "CF-Access-Client-Secret", "");
+        });
+        headersSection.addView(presetButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+
+        item.addView(headersSection, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        itemParams.bottomMargin = dp(6);
+        rows.addView(item, itemParams);
+    }
+
+    private void updateHeadersToggle(Button toggle, LinearLayout section, int count) {
+        boolean expanded = section.getVisibility() == View.VISIBLE;
+        String label = count > 0 ? getString(R.string.headers_count, count) : getString(R.string.headers);
+        toggle.setText((expanded ? "\u25be  " : "\u25b8  ") + label);
+    }
+
+    private void addHeaderRow(LinearLayout list, Button toggle, LinearLayout section, String name, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(2), 0, dp(2));
+
+        EditText nameField = new EditText(this);
+        nameField.setText(name);
+        nameField.setHint(R.string.header_name_hint);
+        nameField.setSingleLine(true);
+        nameField.setTextSize(13);
+        nameField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        row.addView(nameField, new LinearLayout.LayoutParams(0, dp(42), 1));
+
+        EditText valueField = new EditText(this);
+        valueField.setText(value);
+        valueField.setHint(R.string.header_value_hint);
+        valueField.setSingleLine(true);
+        valueField.setTextSize(13);
+        valueField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        row.addView(valueField, new LinearLayout.LayoutParams(0, dp(42), 1));
+
+        Button deleteButton = createActionButton("\u2715", 0xFFD32F2F);
+        deleteButton.setContentDescription(getString(R.string.delete_header));
+        deleteButton.setOnClickListener(view -> {
+            list.removeView(row);
+            updateHeadersToggle(toggle, section, list.getChildCount());
+        });
+        row.addView(deleteButton, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        list.addView(row, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        updateHeadersToggle(toggle, section, list.getChildCount());
     }
 
     private void openJsonFile() {
@@ -889,12 +1099,15 @@ public class MainActivity extends Activity {
     private String createSitesJson() throws JSONException {
         JSONObject rootObject = new JSONObject();
         rootObject.put("format", "split-view-browser");
-        rootObject.put("version", 1);
+        rootObject.put("version", 2);
         JSONArray sites = new JSONArray();
         for (int index = 0; index < siteUrls.size(); index++) {
             JSONObject site = new JSONObject();
             site.put("name", siteNames.get(index));
             site.put("url", siteUrls.get(index));
+            if (index < siteHeaders.size() && !siteHeaders.get(index).isEmpty()) {
+                site.put("headers", new JSONObject(headersToJson(siteHeaders.get(index))));
+            }
             sites.put(site);
         }
         rootObject.put("sites", sites);
@@ -903,8 +1116,9 @@ public class MainActivity extends Activity {
 
     private ImportedSites parseSitesJson(String json) throws JSONException {
         JSONObject rootObject = new JSONObject(json);
+        int version = rootObject.optInt("version", -1);
         if (!"split-view-browser".equals(rootObject.optString("format"))
-                || rootObject.optInt("version", -1) != 1) {
+                || (version != 1 && version != 2)) {
             throw new JSONException("Unsupported format");
         }
         JSONArray sites = rootObject.getJSONArray("sites");
@@ -917,8 +1131,20 @@ public class MainActivity extends Activity {
             if (name.isEmpty() || !isValidWebUrl(url)) throw new JSONException("Invalid site");
             imported.names.add(name);
             imported.urls.add(url);
+            imported.headers.add(parseSiteHeaders(site.optJSONObject("headers")));
         }
         return imported;
+    }
+
+    private LinkedHashMap<String, String> parseSiteHeaders(JSONObject object) {
+        LinkedHashMap<String, String> headers = new LinkedHashMap<>();
+        if (object == null) return headers;
+        Iterator<String> names = object.keys();
+        while (names.hasNext()) {
+            String name = names.next();
+            headers.put(name, object.optString(name, ""));
+        }
+        return headers;
     }
 
     private void handleImportedJson(String json) {
@@ -944,6 +1170,7 @@ public class MainActivity extends Activity {
         if (replace) {
             siteNames.clear();
             siteUrls.clear();
+            siteHeaders.clear();
         }
         HashSet<String> existingUrls = new HashSet<>(siteUrls);
         for (int index = 0; index < imported.urls.size(); index++) {
@@ -951,6 +1178,8 @@ public class MainActivity extends Activity {
             if (existingUrls.add(url)) {
                 siteNames.add(imported.names.get(index));
                 siteUrls.add(url);
+                siteHeaders.add(index < imported.headers.size()
+                        ? imported.headers.get(index) : new LinkedHashMap<String, String>());
             }
         }
         firstSiteIndex = clampIndex(firstSiteIndex);
@@ -1006,6 +1235,7 @@ public class MainActivity extends Activity {
     private static class ImportedSites {
         final ArrayList<String> names = new ArrayList<>();
         final ArrayList<String> urls = new ArrayList<>();
+        final ArrayList<LinkedHashMap<String, String>> headers = new ArrayList<>();
     }
 
     private boolean isValidWebUrl(String url) {
@@ -1027,13 +1257,45 @@ public class MainActivity extends Activity {
             for (int index = 0; index < savedCount; index++) {
                 siteNames.add(preferences.getString(PREF_NAME_PREFIX + index, getString(R.string.unnamed_site)));
                 siteUrls.add(preferences.getString(PREF_URL_PREFIX + index, defaultUrls[0]));
+                siteHeaders.add(readSiteHeaders(preferences, index));
             }
         } else {
             for (int index = 0; index < defaultUrls.length; index++) {
                 siteNames.add(defaultNames[index]);
                 siteUrls.add(preferences.getString(PREF_URL_PREFIX + index, defaultUrls[index]));
+                siteHeaders.add(readSiteHeaders(preferences, index));
             }
         }
+    }
+
+    private LinkedHashMap<String, String> readSiteHeaders(SharedPreferences preferences, int index) {
+        LinkedHashMap<String, String> headers = new LinkedHashMap<>();
+        String raw = preferences.getString(PREF_HEADERS_PREFIX + index, "");
+        if (raw.isEmpty()) return headers;
+        try {
+            JSONObject object = new JSONObject(raw);
+            Iterator<String> names = object.keys();
+            while (names.hasNext()) {
+                String name = names.next();
+                headers.put(name, object.optString(name, ""));
+            }
+        } catch (JSONException ignored) {
+            // Corrupt entry: fall back to no headers rather than failing startup.
+        }
+        return headers;
+    }
+
+    private String headersToJson(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) return "";
+        JSONObject object = new JSONObject();
+        try {
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                object.put(header.getKey(), header.getValue());
+            }
+        } catch (JSONException ignored) {
+            return "";
+        }
+        return object.toString();
     }
 
     private void saveSites() {
@@ -1042,6 +1304,8 @@ public class MainActivity extends Activity {
         for (int index = 0; index < siteUrls.size(); index++) {
             editor.putString(PREF_NAME_PREFIX + index, siteNames.get(index));
             editor.putString(PREF_URL_PREFIX + index, siteUrls.get(index));
+            editor.putString(PREF_HEADERS_PREFIX + index,
+                    headersToJson(index < siteHeaders.size() ? siteHeaders.get(index) : null));
         }
         editor.apply();
     }
@@ -1081,7 +1345,13 @@ public class MainActivity extends Activity {
     }
 
     private void loadSite(WebView webView, int siteIndex) {
-        webView.loadUrl(siteUrls.get(siteIndex));
+        String url = siteUrls.get(siteIndex);
+        Map<String, String> headers = siteIndex < siteHeaders.size() ? siteHeaders.get(siteIndex) : null;
+        if (headers == null || headers.isEmpty()) {
+            webView.loadUrl(url);
+        } else {
+            webView.loadUrl(url, headers);
+        }
     }
 
     private void applyLayout() {

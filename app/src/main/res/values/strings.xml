@@ -62,4 +62,17 @@
     <string name="close_bottom_panel">Close bottom panel</string>
     <string name="enter_url">Enter a URL</string>
     <string name="saved_urls">Saved URLs</string>
+    <string name="headers">Headers</string>
+    <string name="headers_count">Headers (%1$d)</string>
+    <string name="add_header">Add header</string>
+    <string name="header_name_hint">Name</string>
+    <string name="header_value_hint">Value</string>
+    <string name="delete_header">Delete header</string>
+    <string name="header_name_required">Enter a header name</string>
+    <string name="invalid_header_name">Invalid header name: no spaces or colons</string>
+    <string name="cloudflare_access_preset">Cloudflare Access</string>
+    <string name="headers_help">Custom headers are sent when the page is first loaded. For Cloudflare Access service tokens, the session is then kept by a cookie that covers all requests of the site, and is renewed automatically when it expires. Headers are stored on this device and included in JSON exports and QR codes.</string>
+    <string name="headers_export_title">Export custom headers</string>
+    <string name="headers_export_warning">The list contains custom headers. They may include credentials such as tokens or API keys, and will be visible to anyone who obtains the exported file or QR code.</string>
+    <string name="continue_label">Export</string>
 </resources>
