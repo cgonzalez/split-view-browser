@@ -13,7 +13,9 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -77,7 +79,7 @@ public class MainActivity extends Activity {
     private static final String PREF_NAME_PREFIX = "site_name_";
     private static final String PREF_HEADERS_PREFIX = "site_headers_";
     private static final String PREF_SITE_COUNT = "site_count";
-    private static final int DEFAULT_SPLIT = 60;
+    private static final int DEFAULT_SPLIT = 50;
     private static final int MIN_SPLIT = 25;
     private static final int MAX_SPLIT = 75;
     private static final long CURSOR_HIDE_DELAY_MS = 3000;
@@ -116,16 +118,27 @@ public class MainActivity extends Activity {
     private float cursorX;
     private float cursorY;
     private boolean cursorPositioned;
+    private boolean remoteSelectPressed;
+    private boolean remoteDragging;
+    private LinearLayout remoteDragGroup;
+    private boolean remoteDragDivider;
+    private float remoteDragStartX;
+    private int remoteDragStartSplit;
     private final Runnable hideRemoteCursor = () -> {
-        if (remoteCursor != null) remoteCursor.setVisibility(View.INVISIBLE);
+        if (remoteCursor != null && !remoteDragging) remoteCursor.setVisibility(View.INVISIBLE);
+    };
+    private final Runnable startRemoteDrag = () -> {
+        if (remoteSelectPressed && (remoteDragGroup != null || remoteDragDivider)) {
+            remoteDragging = true;
+            uiHandler.removeCallbacks(hideRemoteCursor);
+            remoteCursor.setVisibility(View.VISIBLE);
+        }
     };
     private final ArrayList<String> siteNames = new ArrayList<>();
     private final ArrayList<String> siteUrls = new ArrayList<>();
     // One entry per site, aligned with siteNames/siteUrls: ordered header name -> value.
     private final ArrayList<LinkedHashMap<String, String>> siteHeaders = new ArrayList<>();
     private int firstSiteIndex;
-    private int firstAccessRetries;
-    private int secondAccessRetries;
     private int secondSiteIndex;
     private int lastSecondSiteIndex;
     private int splitPercent;
@@ -290,35 +303,200 @@ public class MainActivity extends Activity {
         uiHandler.postDelayed(hideRemoteCursor, CURSOR_HIDE_DELAY_MS);
     }
 
+    private WebView webViewAtCursor() {
+        int[] rootLocation = new int[2];
+        int[] viewLocation = new int[2];
+        root.getLocationOnScreen(rootLocation);
+        for (WebView webView : new WebView[]{firstWebView, secondWebView}) {
+            if (webView.getVisibility() != View.VISIBLE) continue;
+            webView.getLocationOnScreen(viewLocation);
+            float x = cursorX + rootLocation[0] - viewLocation[0];
+            float y = cursorY + rootLocation[1] - viewLocation[1];
+            if (x >= 0 && x < webView.getWidth() && y >= 0 && y < webView.getHeight()) {
+                return webView;
+            }
+        }
+        return null;
+    }
+
+    private void scrollAtVerticalEdge(WebView webView, int direction) {
+        if (webView == null || !webView.canScrollVertically(direction)) return;
+        int[] rootLocation = new int[2];
+        int[] viewLocation = new int[2];
+        root.getLocationOnScreen(rootLocation);
+        webView.getLocationOnScreen(viewLocation);
+        float top = viewLocation[1] - rootLocation[1];
+        float edge = Math.min(dp(32), webView.getHeight() / 4f);
+        if (direction > 0 && cursorY >= top + webView.getHeight() - edge) {
+            cursorY = top + webView.getHeight() - edge;
+            webView.scrollBy(0, dp(48));
+        } else if (direction < 0 && cursorY <= top + edge) {
+            cursorY = top + edge;
+            webView.scrollBy(0, -dp(48));
+        }
+    }
+
+    private boolean cursorInside(View view) {
+        if (view.getVisibility() != View.VISIBLE) return false;
+        int[] rootLocation = new int[2];
+        int[] viewLocation = new int[2];
+        root.getLocationOnScreen(rootLocation);
+        view.getLocationOnScreen(viewLocation);
+        float x = cursorX + rootLocation[0] - viewLocation[0];
+        float y = cursorY + rootLocation[1] - viewLocation[1];
+        return x >= 0 && x < view.getWidth() && y >= 0 && y < view.getHeight();
+    }
+
+    private boolean cursorNearDivider() {
+        if (secondSiteIndex < 0 || panelDivider.getVisibility() != View.VISIBLE) return false;
+        int[] rootLocation = new int[2];
+        int[] dividerLocation = new int[2];
+        root.getLocationOnScreen(rootLocation);
+        panelDivider.getLocationOnScreen(dividerLocation);
+        float x = cursorX + rootLocation[0] - dividerLocation[0];
+        float y = cursorY + rootLocation[1] - dividerLocation[1];
+        // The WebView edge-scroll zone holds the cursor about 32 dp from the divider.
+        int margin = dp(40);
+        if (isLandscape()) {
+            return x >= -margin && x <= panelDivider.getWidth() + margin
+                    && y >= 0 && y < panelDivider.getHeight();
+        }
+        return y >= -margin && y <= panelDivider.getHeight() + margin
+                && x >= 0 && x < panelDivider.getWidth();
+    }
+
+    private void moveRemoteDivider(int key) {
+        boolean landscape = isLandscape();
+        int direction = (landscape && key == KeyEvent.KEYCODE_DPAD_RIGHT)
+                || (!landscape && key == KeyEvent.KEYCODE_DPAD_DOWN) ? 1
+                : (landscape && key == KeyEvent.KEYCODE_DPAD_LEFT)
+                || (!landscape && key == KeyEvent.KEYCODE_DPAD_UP) ? -1 : 0;
+        if (direction == 0) return;
+        int extent = landscape ? root.getWidth() : root.getHeight();
+        int step = Math.max(1, Math.round(dp(24) * 100f / Math.max(1, extent)));
+        int next = clampSplit(splitPercent + direction * step);
+        if (next != splitPercent) {
+            splitPercent = next;
+            savePreferences();
+            applyLayout();
+            if (landscape) cursorX = extent * splitPercent / 100f;
+            else cursorY = extent * splitPercent / 100f;
+        }
+        showPercentTips();
+    }
+
+    private void moveRemoteDrag(int direction) {
+        if (direction == 0) return;
+        float panelLeft = 0;
+        float panelRight = root.getWidth();
+        if (isLandscape() && secondSiteIndex >= 0) {
+            if (remoteDragGroup == topControls) {
+                panelRight = firstWebView.getWidth();
+            } else {
+                panelLeft = firstWebView.getWidth();
+            }
+        }
+        float oldX = remoteDragGroup.getX();
+        float maxX = Math.max(panelLeft, panelRight - remoteDragGroup.getWidth());
+        float newX = Math.max(panelLeft, Math.min(maxX, oldX + direction * dp(24)));
+        remoteDragGroup.setX(newX);
+        cursorX += newX - oldX;
+    }
+
+    private void clickAtRemoteCursor() {
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
+                cursorX, cursorY, 0);
+        MotionEvent up = MotionEvent.obtain(now, now + 10, MotionEvent.ACTION_UP,
+                cursorX, cursorY, 0);
+        root.dispatchTouchEvent(down);
+        root.dispatchTouchEvent(up);
+        down.recycle();
+        up.recycle();
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         boolean direction = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
                 || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
         boolean select = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER;
+        if (remoteDragging && key == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (remoteDragDivider) {
+                    splitPercent = remoteDragStartSplit;
+                    savePreferences();
+                    applyLayout();
+                    if (isLandscape()) cursorX = root.getWidth() * splitPercent / 100f;
+                    else cursorY = root.getHeight() * splitPercent / 100f;
+                    uiHandler.removeCallbacks(hidePercentTips);
+                    uiHandler.postDelayed(hidePercentTips, 900);
+                } else {
+                    remoteDragGroup.setX(remoteDragStartX);
+                }
+                remoteDragging = false;
+                remoteSelectPressed = false;
+                remoteDragGroup = null;
+                remoteDragDivider = false;
+                showRemoteCursor();
+            }
+            return true;
+        }
         if (root == null || root.getWidth() == 0 || (!direction && !select)) {
             return super.dispatchKeyEvent(event);
         }
         // Dialogs own their own window; leave their keys to the normal focus system.
+        if (select) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && !remoteSelectPressed) {
+                showRemoteCursor();
+                remoteSelectPressed = true;
+                remoteDragGroup = cursorInside(topControls) ? topControls
+                        : cursorInside(bottomControls) ? bottomControls : null;
+                remoteDragDivider = remoteDragGroup == null && cursorNearDivider();
+                if (remoteDragDivider) remoteDragStartSplit = splitPercent;
+                if (remoteDragGroup != null) {
+                    remoteDragStartX = remoteDragGroup.getX();
+                }
+                if (remoteDragGroup != null || remoteDragDivider) {
+                    uiHandler.postDelayed(startRemoteDrag, android.view.ViewConfiguration.getLongPressTimeout());
+                }
+            } else if (event.getAction() == KeyEvent.ACTION_UP && remoteSelectPressed) {
+                uiHandler.removeCallbacks(startRemoteDrag);
+                if (!remoteDragging) clickAtRemoteCursor();
+                else if (remoteDragDivider) {
+                    uiHandler.removeCallbacks(hidePercentTips);
+                    uiHandler.postDelayed(hidePercentTips, 900);
+                }
+                remoteDragging = false;
+                remoteSelectPressed = false;
+                remoteDragGroup = null;
+                remoteDragDivider = false;
+                showRemoteCursor();
+            }
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             showRemoteCursor();
             if (direction) {
+                if (remoteDragging) {
+                    if (remoteDragDivider) {
+                        moveRemoteDivider(key);
+                    } else {
+                        if (key == KeyEvent.KEYCODE_DPAD_LEFT) moveRemoteDrag(-1);
+                        if (key == KeyEvent.KEYCODE_DPAD_RIGHT) moveRemoteDrag(1);
+                    }
+                    showRemoteCursor();
+                    return true;
+                }
+                WebView currentWebView = webViewAtCursor();
                 int step = dp(24);
                 if (key == KeyEvent.KEYCODE_DPAD_LEFT) cursorX -= step;
                 if (key == KeyEvent.KEYCODE_DPAD_RIGHT) cursorX += step;
                 if (key == KeyEvent.KEYCODE_DPAD_UP) cursorY -= step;
                 if (key == KeyEvent.KEYCODE_DPAD_DOWN) cursorY += step;
+                if (key == KeyEvent.KEYCODE_DPAD_UP) scrollAtVerticalEdge(currentWebView, -1);
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN) scrollAtVerticalEdge(currentWebView, 1);
                 showRemoteCursor();
-            } else if (event.getRepeatCount() == 0) {
-                long now = android.os.SystemClock.uptimeMillis();
-                MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
-                        cursorX, cursorY, 0);
-                MotionEvent up = MotionEvent.obtain(now, now + 10, MotionEvent.ACTION_UP,
-                        cursorX, cursorY, 0);
-                root.dispatchTouchEvent(down);
-                root.dispatchTouchEvent(up);
-                down.recycle();
-                up.recycle();
             }
         }
         return true;
@@ -510,50 +688,11 @@ public class MainActivity extends Activity {
         return value;
     }
 
-    // Access (strict mode off) answers a request whose service token session expired with a
-    // redirect to the team login page, which offers no identity provider for Service Auth
-    // policies. Reload the original URL with the site headers instead, once, to avoid a loop.
-    private void handleAccessLogin(WebView view) {
-        boolean first = view == firstWebView;
-        int siteIndex = first ? firstSiteIndex : secondSiteIndex;
-        if (siteIndex < 0 || siteIndex >= siteHeaders.size() || siteHeaders.get(siteIndex).isEmpty()) {
-            return;
-        }
-        if (first ? firstAccessRetries >= 1 : secondAccessRetries >= 1) return;
-        if (first) {
-            firstAccessRetries++;
-        } else {
-            secondAccessRetries++;
-        }
-        loadSite(view, siteIndex);
-    }
-
-    private boolean isAccessLoginUrl(String url) {
-        Uri uri = Uri.parse(url);
-        String host = uri.getHost();
-        if (host == null) return false;
-        boolean teamDomain = host.equals("cloudflareaccess.com")
-                || host.endsWith(".cloudflareaccess.com");
-        return teamDomain || uri.getPath().startsWith("/cdn-cgi/access/login/");
-    }
-
     private WebView createWebView() {
         WebView webView = new WebView(this);
         webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         webView.setBackgroundColor(Color.BLACK);
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                if (isAccessLoginUrl(url)) {
-                    handleAccessLogin(view);
-                } else if (view == firstWebView) {
-                    firstAccessRetries = 0;
-                } else {
-                    secondAccessRetries = 0;
-                }
-                super.onPageStarted(view, url, favicon);
-            }
-        });
+        webView.setWebViewClient(new WebViewClient());
         webView.setLayerType(getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(PREF_SOFTWARE_RENDERING, false)
                 ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
@@ -690,7 +829,9 @@ public class MainActivity extends Activity {
             showAboutDialog();
         });
 
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+        dialog.setOnShowListener(ignored -> {
+            showDialogFocusIndicator(dialog, configureUrlsButton);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             boolean softwareRendering = softwareSwitch.isChecked();
             boolean keepScreenOn = screenSwitch.isChecked();
             preferences.edit().putBoolean(PREF_SOFTWARE_RENDERING, softwareRendering)
@@ -702,10 +843,34 @@ public class MainActivity extends Activity {
             savePreferences();
             dialog.dismiss();
             hideSystemBars();
-        }));
+            });
+        });
 
         dialog.setOnDismissListener(ignored -> hideSystemBars());
         dialog.show();
+    }
+
+    private void showDialogFocusIndicator(AlertDialog dialog, View initialFocus) {
+        View decor = dialog.getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
+            if (newFocus != null) addFocusOutline(newFocus);
+        });
+        if (initialFocus != null) initialFocus.requestFocus();
+        View focused = decor.findFocus();
+        if (focused != null) addFocusOutline(focused);
+    }
+
+    private void addFocusOutline(View view) {
+        if (!(view instanceof Button || view instanceof Switch || view instanceof EditText
+                || view instanceof Spinner)) return;
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(0x332769C5);
+        focused.setStroke(dp(3), 0xFF2769C5);
+        focused.setCornerRadius(dp(8));
+        StateListDrawable outline = new StateListDrawable();
+        outline.addState(new int[]{android.R.attr.state_focused}, focused);
+        outline.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
+        view.setForeground(outline);
     }
 
     private Switch addOption(LinearLayout parent, int label, int help, boolean checked) {
@@ -845,6 +1010,7 @@ public class MainActivity extends Activity {
         });
 
         urlDialog.setOnShowListener(ignored -> {
+            showDialogFocusIndicator(urlDialog, addButton);
             urlDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 ArrayList<String> newNames = new ArrayList<>();
                 ArrayList<String> newUrls = new ArrayList<>();
@@ -981,7 +1147,7 @@ public class MainActivity extends Activity {
         card.setColor(0xFFF7F7F7);
         card.setStroke(dp(1), 0xFFD5D5D5);
         card.setCornerRadius(dp(8));
-        row.setBackground(card);
+        item.setBackground(card);
 
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
@@ -1054,9 +1220,18 @@ public class MainActivity extends Activity {
         updateHeadersToggle(headersToggle, headersSection, headersList.getChildCount());
 
         LinearLayout headersToggleRow = new LinearLayout(this);
-        headersToggleRow.setOrientation(LinearLayout.HORIZONTAL);
-        headersToggleRow.setGravity(Gravity.CENTER_VERTICAL);
-        headersToggleRow.addView(headersToggle, new LinearLayout.LayoutParams(0, dp(40), 1));
+        headersToggleRow.setOrientation(LinearLayout.VERTICAL);
+        View sectionDivider = new View(this);
+        sectionDivider.setBackgroundColor(0xFFD5D5D5);
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dividerParams.setMargins(dp(10), 0, dp(10), 0);
+        headersToggleRow.addView(sectionDivider, dividerParams);
+        LinearLayout toggleControls = new LinearLayout(this);
+        toggleControls.setOrientation(LinearLayout.HORIZONTAL);
+        toggleControls.setGravity(Gravity.CENTER_VERTICAL);
+        toggleControls.setPadding(dp(10), 0, dp(4), 0);
+        toggleControls.addView(headersToggle, new LinearLayout.LayoutParams(0, dp(40), 1));
 
         Button headersHelp = new Button(this);
         headersHelp.setText("\u24d8");
@@ -1068,9 +1243,11 @@ public class MainActivity extends Activity {
                 .setMessage(R.string.headers_help)
                 .setPositiveButton(android.R.string.ok, null)
                 .show());
-        headersToggleRow.addView(headersHelp, new LinearLayout.LayoutParams(dp(48), dp(40)));
-        item.addView(headersToggleRow, new LinearLayout.LayoutParams(
+        toggleControls.addView(headersHelp, new LinearLayout.LayoutParams(dp(48), dp(40)));
+        headersToggleRow.addView(toggleControls, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
+        item.addView(headersToggleRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button addHeaderButton = createActionButton("\uFF0B  " + getString(R.string.add_header), 0xFF00897B);
         addHeaderButton.setOnClickListener(view ->
@@ -1078,20 +1255,12 @@ public class MainActivity extends Activity {
         headersSection.addView(addHeaderButton, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
 
-        Button presetButton = createActionButton(getString(R.string.cloudflare_access_preset), 0xFF1565C0);
-        presetButton.setOnClickListener(view -> {
-            addHeaderRow(headersList, headersToggle, headersSection, "CF-Access-Client-Id", "");
-            addHeaderRow(headersList, headersToggle, headersSection, "CF-Access-Client-Secret", "");
-        });
-        headersSection.addView(presetButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
-
         item.addView(headersSection, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        itemParams.bottomMargin = dp(6);
+        itemParams.bottomMargin = dp(10);
         rows.addView(item, itemParams);
     }
 
@@ -1594,6 +1763,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        uiHandler.removeCallbacks(startRemoteDrag);
         uiHandler.removeCallbacks(hideRemoteCursor);
         firstWebView.destroy();
         secondWebView.destroy();

@@ -70,8 +70,7 @@
     <string name="delete_header">Eliminar encabezado</string>
     <string name="header_name_required">Introduce un nombre de encabezado</string>
     <string name="invalid_header_name">Nombre de encabezado inválido: sin espacios ni dos puntos</string>
-    <string name="cloudflare_access_preset">Cloudflare Access</string>
-    <string name="headers_help">Los encabezados personalizados se envían al cargar la página por primera vez. Con los service tokens de Cloudflare Access, la sesión se mantiene después mediante una cookie que cubre todas las peticiones del sitio y se renueva automáticamente al expirar. Los encabezados se guardan en este dispositivo y se incluyen en los archivos JSON y códigos QR exportados.</string>
+    <string name="headers_help">Los encabezados personalizados se envían al cargar la página por primera vez. Se guardan en este dispositivo y se incluyen en los archivos JSON y códigos QR exportados.</string>
     <string name="headers_export_title">Exportar encabezados personalizados</string>
     <string name="headers_export_warning">La lista contiene encabezados personalizados. Pueden incluir credenciales como tokens o claves de API, y serán visibles para quien obtenga el archivo exportado o el código QR.</string>
     <string name="continue_label">Exportar</string>

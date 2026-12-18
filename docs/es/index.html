@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Muestra y gestiona dos sitios web independientes simultáneamente en Android.">
+  <meta name="description" content="Navega por dos sitios a la vez en teléfonos, tabletas y televisores Android, con control remoto y encabezados por sitio.">
   <meta name="theme-color" content="#00796b">
   <meta property="og:title" content="Split View Browser">
   <meta property="og:description" content="Un navegador de doble vista para Android.">
@@ -32,7 +32,7 @@
       <div class="intro container">
         <div>
           <div class="title-row"><img src="../assets/app-icon.png" alt="" width="82" height="82"><h1>Split View Browser</h1></div>
-          <p class="lead">Muestra dos sitios web independientes al mismo tiempo, ajusta la división o entrega toda la pantalla a un solo sitio.</p>
+          <p class="lead">Muestra dos sitios web independientes al mismo tiempo en teléfonos, tabletas y televisores Android. Ajusta la división o entrega toda la pantalla a un solo sitio.</p>
           <div class="actions">
             <a class="button primary" href="https://github.com/cgonzalez/split-view-browser">Ver en GitHub</a>
             <a class="button" href="https://github.com/sponsors/cgonzalez">Patrocinar el proyecto</a>
@@ -47,10 +47,11 @@
         <h2>Características</h2>
         <div class="feature-list">
           <article><h3>Dos vistas independientes</h3><p>Navega por dos sitios HTTP o HTTPS con distribución superior/inferior o izquierda/derecha.</p></article>
-          <article><h3>Uso flexible de la pantalla</h3><p>Ajusta la división entre 25 % y 75 %, o selecciona Ninguna para usar la primera vista al 100 %.</p></article>
-          <article><h3>Gestión de listas de URLs</h3><p>Crea, edita y elimina sitios identificados por nombre directamente desde la aplicación.</p></article>
-          <article><h3>Configuración portable</h3><p>Importa y exporta listas completas mediante archivos JSON o códigos QR.</p></article>
-          <article><h3>Inmersiva y persistente</h3><p>Navegación a pantalla completa que recuerda las selecciones y el porcentaje de división.</p></article>
+          <article><h3>Uso flexible de la pantalla</h3><p>Arrastra la barra divisoria para cambiar el tamaño de ambas vistas, o cierra la segunda con su botón X para dar toda la pantalla a la primera.</p></article>
+          <article><h3>Sitios y encabezados juntos</h3><p>Crea, edita y elimina sitios. Cada tarjeta agrupa su URL con una sección plegable para encabezados personalizados.</p></article>
+          <article><h3>Configuración portable</h3><p>Importa y exporta listas de URL y sus encabezados mediante archivos JSON o códigos QR. Las exportaciones con encabezados requieren confirmación.</p></article>
+          <article><h3>Control remoto de Android TV</h3><p>Abre la app desde Inicio. Usa un cursor con las flechas, desplaza las páginas en los bordes y arrastra la barra flotante manteniendo pulsado OK.</p></article>
+          <article><h3>Inmersiva y persistente</h3><p>Navegación a pantalla completa que recuerda las selecciones y la posición de la barra divisoria.</p></article>
           <article><h3>Bilingüe y software libre</h3><p>Disponible en español e inglés bajo la licencia GPL-3.0-or-later.</p></article>
         </div>
       </div>
@@ -60,18 +61,25 @@
       <div class="container">
         <h2>Cómo funciona</h2>
         <div class="usage-grid">
-          <div><h3>1. Añade tus sitios</h3><p>Abre la configuración, elige <strong>Gestionar lista de URLs</strong> y añade cada sitio con un nombre descriptivo.</p></div>
-          <div><h3>2. Configura las vistas</h3><p>Selecciona un sitio para cada vista y ajusta la división. Elige <strong>Ninguna</strong> en la segunda para usar la primera a tamaño completo.</p></div>
-          <div><h3>3. Comparte la lista</h3><p>Exporta un archivo JSON o muestra un código QR para que otra persona importe la misma configuración.</p></div>
-          <div><h3>4. Navega</h3><p>Utiliza ambas WebViews de forma independiente con orientación vertical u horizontal.</p></div>
+          <div><h3>1. Añade tus sitios</h3><p>Una instalación nueva comienza con la página del proyecto y el repositorio de código en vistas del mismo tamaño. Abre la configuración y elige <strong>Gestionar lista de URLs</strong> para editarlos o añadir sitios. Despliega <strong>Encabezados</strong> en una tarjeta si necesita encabezados personalizados.</p></div>
+          <div><h3>2. Configura las vistas</h3><p>Selecciona un sitio para cada vista y arrastra la barra entre ambas para cambiar su tamaño. Pulsa la <strong>X</strong> de la segunda vista para cerrarla y usar la primera a tamaño completo.</p></div>
+          <div><h3>3. Comparte la lista</h3><p>Exporta un archivo JSON o muestra un código QR para que otra persona importe la misma configuración. Se incluyen los encabezados; protege las exportaciones con credenciales.</p></div>
+          <div><h3>4. Navega</h3><p>Utiliza ambas WebViews de forma independiente con orientación vertical u horizontal. En TV, mueve el cursor con las flechas y pulsa OK para seleccionar.</p></div>
         </div>
+      </div>
+    </section>
+
+    <section id="tv-controls">
+      <div class="container">
+        <h2>Uso con control remoto</h2>
+        <p>El cursor aparece al usar las flechas y se oculta tras tres segundos de inactividad. Pulsa OK o Enter para seleccionar. Sigue pulsando Arriba o Abajo en el borde de una página para desplazar esa vista. Para mover la barra flotante, mantén OK sobre ella, usa Izquierda o Derecha y suelta OK. Para cambiar el tamaño de las vistas, mantén OK sobre la barra divisoria y usa Izquierda/Derecha en horizontal o Arriba/Abajo en vertical. Atrás cancela cualquiera de los arrastres. Los diálogos de configuración marcan en azul el control enfocado.</p>
       </div>
     </section>
 
     <section id="screenshots">
       <div class="container">
         <h2>Capturas de pantalla</h2>
-        <p class="section-intro">Capturas de la aplicación en Android. Las direcciones locales aparecen difuminadas.</p>
+        <p class="section-intro">Capturas de una instalación nueva en el emulador Android, con los sitios y ajustes iniciales.</p>
         <div class="gallery">
           <figure><a href="../assets/screenshots/navegador.png"><img src="../assets/screenshots/navegador.png" alt="Navegador de doble vista" loading="lazy"></a><figcaption>Navegador de doble vista</figcaption></figure>
           <figure><a href="../assets/screenshots/configuracion.png"><img src="../assets/screenshots/configuracion.png" alt="Configuración de vistas" loading="lazy"></a><figcaption>Configuración de vistas</figcaption></figure>

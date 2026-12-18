@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Display and manage two independent websites simultaneously on Android.">
+  <meta name="description" content="Browse two websites at once on Android phones, tablets, and TV, with remote control navigation and per-site headers.">
   <meta name="theme-color" content="#00796b">
   <meta property="og:title" content="Split View Browser">
   <meta property="og:description" content="A focused dual-view browser for Android.">
@@ -32,7 +32,7 @@
       <div class="intro container">
         <div>
           <div class="title-row"><img src="assets/app-icon.png" alt="" width="82" height="82"><h1>Split View Browser</h1></div>
-          <p class="lead">Display two independent websites at the same time, adjust the split, or give one site the entire screen.</p>
+          <p class="lead">Display two independent websites at the same time on Android phones, tablets, or TV. Adjust the split or give one site the entire screen.</p>
           <div class="actions">
             <a class="button primary" href="https://github.com/cgonzalez/split-view-browser">View on GitHub</a>
             <a class="button" href="https://github.com/sponsors/cgonzalez">Sponsor the project</a>
@@ -47,10 +47,11 @@
         <h2>Features</h2>
         <div class="feature-list">
           <article><h3>Two independent views</h3><p>Browse two HTTP or HTTPS sites in a top/bottom or left/right layout.</p></article>
-          <article><h3>Flexible screen usage</h3><p>Adjust the split from 25% to 75%, or select None to use the first view at 100%.</p></article>
-          <article><h3>URL list management</h3><p>Create, edit, and delete named sites directly from the app.</p></article>
-          <article><h3>Portable configuration</h3><p>Import and export complete URL lists using JSON files or QR codes.</p></article>
-          <article><h3>Immersive and persistent</h3><p>Fullscreen browsing with remembered selections and split percentage.</p></article>
+          <article><h3>Flexible screen usage</h3><p>Drag the divider between the views to resize them, or close the second view with its X button to give the first view the full screen.</p></article>
+          <article><h3>Sites and headers together</h3><p>Create, edit, and delete sites. Each site card groups its URL with a collapsible section for custom request headers.</p></article>
+          <article><h3>Portable configuration</h3><p>Import and export URL lists and their headers using JSON files or QR codes. Exports containing headers require confirmation.</p></article>
+          <article><h3>Android TV remote control</h3><p>Launch from the TV home screen. Use a cursor with the D-pad, scroll at page edges, and drag the floating toolbar with a long press of OK.</p></article>
+          <article><h3>Immersive and persistent</h3><p>Fullscreen browsing with remembered selections and divider position.</p></article>
           <article><h3>Bilingual and open source</h3><p>Available in English and Spanish under GPL-3.0-or-later.</p></article>
         </div>
       </div>
@@ -60,18 +61,25 @@
       <div class="container">
         <h2>How it works</h2>
         <div class="usage-grid">
-          <div><h3>1. Add your sites</h3><p>Open settings, choose <strong>Manage URL list</strong>, and add each site with a descriptive name.</p></div>
-          <div><h3>2. Configure the views</h3><p>Select a site for each view and adjust the split. Choose <strong>None</strong> for the second view to use the first at full size.</p></div>
-          <div><h3>3. Share the list</h3><p>Export a JSON file or display a QR code so another user can import the same configuration.</p></div>
-          <div><h3>4. Browse</h3><p>Use both WebViews independently in portrait or landscape orientation.</p></div>
+          <div><h3>1. Add your sites</h3><p>A fresh install starts with the project website and source repository in equally sized views. Open settings and choose <strong>Manage URL list</strong> to edit them or add sites. Expand <strong>Headers</strong> on a card if its site needs custom request headers.</p></div>
+          <div><h3>2. Configure the views</h3><p>Select a site for each view and drag the bar between them to change their sizes. Press the <strong>X</strong> on the second view to close it and give the first view the full screen.</p></div>
+          <div><h3>3. Share the list</h3><p>Export a JSON file or display a QR code so another user can import the same configuration. Headers are included, so keep exports with credentials private.</p></div>
+          <div><h3>4. Browse</h3><p>Use both WebViews independently in portrait or landscape orientation. On TV, move the cursor with the D-pad and press OK to select.</p></div>
         </div>
+      </div>
+    </section>
+
+    <section id="tv-controls">
+      <div class="container">
+        <h2>Using a TV remote</h2>
+        <p>The cursor appears when you use the D-pad and hides after three seconds of inactivity. Press OK or Enter to select. Keep pressing Up or Down at a page edge to scroll that view. To move the floating toolbar, hold OK over it, use Left or Right, then release OK. To resize the views, hold OK on their divider and use Left/Right in landscape or Up/Down in portrait. Back cancels either drag. Settings dialogs outline the focused control in blue.</p>
       </div>
     </section>
 
     <section id="screenshots">
       <div class="container">
         <h2>Screenshots</h2>
-        <p class="section-intro">Screenshots of the Android app. Local addresses are blurred.</p>
+        <p class="section-intro">Screenshots from a fresh install in the Android emulator, showing the default sites and settings.</p>
         <div class="gallery">
           <figure><a href="assets/screenshots/navegador.png"><img src="assets/screenshots/navegador.png" alt="Dual-view browser" loading="lazy"></a><figcaption>Dual-view browser</figcaption></figure>
           <figure><a href="assets/screenshots/configuracion.png"><img src="assets/screenshots/configuracion.png" alt="View configuration" loading="lazy"></a><figcaption>View configuration</figcaption></figure>
