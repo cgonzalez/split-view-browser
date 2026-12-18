@@ -10,13 +10,16 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
@@ -77,6 +80,7 @@ public class MainActivity extends Activity {
     private static final int DEFAULT_SPLIT = 60;
     private static final int MIN_SPLIT = 25;
     private static final int MAX_SPLIT = 75;
+    private static final long CURSOR_HIDE_DELAY_MS = 3000;
     private static final int REQUEST_IMPORT_JSON = 1001;
     private static final int REQUEST_EXPORT_JSON = 1002;
     private static final String AUTHOR_NAME = "Christian González G.";
@@ -108,6 +112,13 @@ public class MainActivity extends Activity {
     private LinearLayout bottomControls;
     private LinearLayout topControls;
     private WebView lastActiveWebView;
+    private View remoteCursor;
+    private float cursorX;
+    private float cursorY;
+    private boolean cursorPositioned;
+    private final Runnable hideRemoteCursor = () -> {
+        if (remoteCursor != null) remoteCursor.setVisibility(View.INVISIBLE);
+    };
     private final ArrayList<String> siteNames = new ArrayList<>();
     private final ArrayList<String> siteUrls = new ArrayList<>();
     // One entry per site, aligned with siteNames/siteUrls: ordered header name -> value.
@@ -239,7 +250,78 @@ public class MainActivity extends Activity {
         root.bringChildToFront(firstPercentTip);
         root.bringChildToFront(secondPercentTip);
 
+        remoteCursor = new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float center = getWidth() / 2f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.WHITE);
+                canvas.drawCircle(center, center, dp(8), paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(2));
+                paint.setColor(Color.BLACK);
+                canvas.drawCircle(center, center, dp(8), paint);
+                canvas.drawLine(center - dp(4), center, center + dp(4), center, paint);
+                canvas.drawLine(center, center - dp(4), center, center + dp(4), paint);
+            }
+        };
+        remoteCursor.setClickable(false);
+        remoteCursor.setFocusable(false);
+        remoteCursor.setVisibility(View.INVISIBLE);
+        root.addView(remoteCursor, new FrameLayout.LayoutParams(dp(24), dp(24)));
+
         setContentView(root);
+    }
+
+    private void showRemoteCursor() {
+        if (!cursorPositioned) {
+            cursorX = root.getWidth() / 2f;
+            cursorY = root.getHeight() / 2f;
+            cursorPositioned = true;
+        }
+        cursorX = Math.max(0, Math.min(root.getWidth() - 1, cursorX));
+        cursorY = Math.max(0, Math.min(root.getHeight() - 1, cursorY));
+        remoteCursor.setX(cursorX - remoteCursor.getWidth() / 2f);
+        remoteCursor.setY(cursorY - remoteCursor.getHeight() / 2f);
+        remoteCursor.setVisibility(View.VISIBLE);
+        uiHandler.removeCallbacks(hideRemoteCursor);
+        uiHandler.postDelayed(hideRemoteCursor, CURSOR_HIDE_DELAY_MS);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        boolean direction = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
+                || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean select = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER;
+        if (root == null || root.getWidth() == 0 || (!direction && !select)) {
+            return super.dispatchKeyEvent(event);
+        }
+        // Dialogs own their own window; leave their keys to the normal focus system.
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            showRemoteCursor();
+            if (direction) {
+                int step = dp(24);
+                if (key == KeyEvent.KEYCODE_DPAD_LEFT) cursorX -= step;
+                if (key == KeyEvent.KEYCODE_DPAD_RIGHT) cursorX += step;
+                if (key == KeyEvent.KEYCODE_DPAD_UP) cursorY -= step;
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN) cursorY += step;
+                showRemoteCursor();
+            } else if (event.getRepeatCount() == 0) {
+                long now = android.os.SystemClock.uptimeMillis();
+                MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
+                        cursorX, cursorY, 0);
+                MotionEvent up = MotionEvent.obtain(now, now + 10, MotionEvent.ACTION_UP,
+                        cursorX, cursorY, 0);
+                root.dispatchTouchEvent(down);
+                root.dispatchTouchEvent(up);
+                down.recycle();
+                up.recycle();
+            }
+        }
+        return true;
     }
 
     private GradientDrawable createControlBackground() {
@@ -457,6 +539,7 @@ public class MainActivity extends Activity {
 
     private WebView createWebView() {
         WebView webView = new WebView(this);
+        webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         webView.setBackgroundColor(Color.BLACK);
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -1511,6 +1594,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        uiHandler.removeCallbacks(hideRemoteCursor);
         firstWebView.destroy();
         secondWebView.destroy();
         super.onDestroy();
