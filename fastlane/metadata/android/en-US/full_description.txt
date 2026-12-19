@@ -1,0 +1,7 @@
+Split View Browser lets you open two websites at once on Android phones, tablets, and TV. Drag the divider to resize the views or close the second view to browse on one screen.
+
+Choose and manage your own sites. Save custom request headers for individual URLs, and import or export your site list with JSON or QR codes. On Android TV, use the remote to move a virtual cursor, scroll pages, and drag the divider and floating toolbar.
+
+The app uses Android System WebView to display websites. Available web features and compatibility depend on the WebView version installed on your device. Websites you visit have their own privacy practices. The app has no account system, analytics, ads, or remote synchronization service. Read the privacy policy for details.
+
+Split View Browser is free and open source under GPL-3.0-or-later.

@@ -4,6 +4,8 @@
 
 A small browser for Android phones, tablets, and TV that displays two independent WebViews at the same time.
 
+It uses Android System WebView to display websites. Available web features and compatibility depend on the WebView version installed on the device. You choose the sites to open; those sites have their own privacy practices. See [PRIVACY.md](PRIVACY.md) for details.
+
 ## Features
 
 - Two native WebViews with independent URLs

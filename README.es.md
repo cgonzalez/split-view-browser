@@ -4,6 +4,8 @@
 
 Un pequeño navegador para teléfonos, tabletas y televisores Android que muestra dos WebViews independientes simultáneamente.
 
+Utiliza Android System WebView para mostrar los sitios web. Las funciones web disponibles y la compatibilidad dependen de la versión de WebView instalada en el dispositivo. Tú eliges los sitios que abres; esos sitios tienen sus propias prácticas de privacidad. Consulta [PRIVACY.md](PRIVACY.md) para conocer los detalles.
+
 ## Características
 
 - Dos WebViews nativas con URLs independientes
